@@ -10,6 +10,14 @@ import {
   JANUARY_2027_FED_NO_SLUGS,
   JANUARY_2027_FED_RULE_SECONDARY,
 } from "../contracts/january2027Fed.js";
+import {
+  DECEMBER_2026_PAYROLLS,
+  DECEMBER_2026_PAYROLLS_NO_SLUGS,
+  DECEMBER_2026_PAYROLLS_RULE_SECONDARY,
+  DECEMBER_2026_UNEMPLOYMENT,
+  DECEMBER_2026_UNEMPLOYMENT_NO_SLUGS,
+  DECEMBER_2026_UNEMPLOYMENT_RULE_SECONDARY,
+} from "../contracts/december2026Jobs.js";
 import { fetchHistory } from "../data/bls.js";
 import { fetchLeadingIndicators } from "../data/indicators.js";
 import { fetchConsensusPrice, fetchKalshiMidpoint } from "../data/markets.js";
@@ -23,7 +31,7 @@ import { NOVEMBER_2026_CPI_NO_SLUGS } from "./polymarket.js";
  * agents' lenses (history vs forward-looking) work for any market.
  */
 export interface GameMarket {
-  key: "cpi" | "fed";
+  key: "cpi" | "fed" | "payrolls" | "unemployment";
   rule: Resolution;
   /** Full rules text stored on chain by deploy-market. */
   onChainRules: string;
@@ -127,7 +135,73 @@ export const FED_GAME: GameMarket = {
   },
 };
 
-export const GAME_MARKETS: Record<GameMarket["key"], GameMarket> = { cpi: CPI_GAME, fed: FED_GAME };
+/** Share of the last `months` values strictly above the threshold. */
+function shareAbove(values: number[], threshold: number): string {
+  const above = values.filter((value) => value > threshold).length;
+  return `${above} of ${values.length}`;
+}
+
+async function laborForward(otherTicker: string, otherLabel: string): Promise<string[]> {
+  const [claims, other] = await Promise.all([
+    fredLatest("ICSA", 4),
+    fetchKalshiMidpoint(otherTicker).catch(() => undefined),
+  ]);
+  const lines: string[] = [];
+  if (claims.length > 0) {
+    lines.push(`Initial jobless claims, last ${claims.length} weeks (FRED ICSA): ${claims.map((row) => `${row.date} ${Math.round(row.value / 1000)}k`).join(", ")}.`);
+  }
+  lines.push(other === undefined ? `Kalshi ${otherLabel}: unavailable` : `Kalshi price for ${otherLabel} (same report): ${other.toFixed(3)}.`);
+  return lines;
+}
+
+export const PAYROLLS_GAME: GameMarket = {
+  key: "payrolls",
+  rule: DECEMBER_2026_PAYROLLS,
+  onChainRules: [DECEMBER_2026_PAYROLLS.rawRule, DECEMBER_2026_PAYROLLS_RULE_SECONDARY].join(" "),
+  marketIdEnv: "MARKET_ID_PAYROLLS",
+  polymarketNoSlugs: DECEMBER_2026_PAYROLLS_NO_SLUGS,
+  async loadEvidence() {
+    const [levels, forward] = await Promise.all([
+      fredLatest("PAYEMS", 25),
+      laborForward("KXU3-26DEC-T4.0", "unemployment above 4.0% in December"),
+    ]);
+    // PAYEMS is in thousands; monthly change = level minus the month before (as revised today, not first prints).
+    const changes = levels.slice(1).map((row, i) => ({ month: row.date.slice(0, 7), jobs: Math.round(row.value - levels[i]!.value) }));
+    const history: string[] = [];
+    if (changes.length > 0) {
+      history.push(`Monthly payroll change, thousands, last 6 months (FRED PAYEMS, current vintage, not first prints): ${changes.slice(-6).map((c) => `${c.month} ${c.jobs}k`).join(", ")}.`);
+      history.push(`Months above +75k in the last ${changes.length}: ${shareAbove(changes.map((c) => c.jobs), 75)}.`);
+    }
+    return { history, forward };
+  },
+};
+
+export const UNEMPLOYMENT_GAME: GameMarket = {
+  key: "unemployment",
+  rule: DECEMBER_2026_UNEMPLOYMENT,
+  onChainRules: [DECEMBER_2026_UNEMPLOYMENT.rawRule, DECEMBER_2026_UNEMPLOYMENT_RULE_SECONDARY].join(" "),
+  marketIdEnv: "MARKET_ID_UNEMPLOYMENT",
+  polymarketNoSlugs: DECEMBER_2026_UNEMPLOYMENT_NO_SLUGS,
+  async loadEvidence() {
+    const [unrate, forward] = await Promise.all([
+      fredLatest("UNRATE", 24),
+      laborForward("KXPAYROLLS-26DEC-T75000", "more than 75k jobs added in December"),
+    ]);
+    const history: string[] = [];
+    if (unrate.length > 0) {
+      history.push(`Unemployment rate, last 6 months (FRED UNRATE): ${unrate.slice(-6).map((row) => `${row.date.slice(0, 7)} ${row.value}%`).join(", ")}.`);
+      history.push(`Months above 4.0% in the last ${unrate.length}: ${shareAbove(unrate.map((row) => row.value), 4.0)}.`);
+    }
+    return { history, forward };
+  },
+};
+
+export const GAME_MARKETS: Record<GameMarket["key"], GameMarket> = {
+  cpi: CPI_GAME,
+  fed: FED_GAME,
+  payrolls: PAYROLLS_GAME,
+  unemployment: UNEMPLOYMENT_GAME,
+};
 
 export function gameMarketFromArgs(argv: string[] = process.argv): GameMarket {
   const index = argv.indexOf("--market");

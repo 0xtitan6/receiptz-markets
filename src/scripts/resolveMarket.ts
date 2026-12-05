@@ -8,7 +8,7 @@ import { gameMarketFromArgs } from "../game/markets.js";
 /**
  * Owner resolves the market after the close, then the operator redeems.
  *
- *   npm run resolve-market -- yes|no|void [--market cpi|fed]
+ *   npm run resolve-market -- yes|no|void [--market cpi|fed|payrolls|unemployment]
  *
  * Resolve from the BLS first print only (see the rules string stored on chain).
  */

@@ -27,7 +27,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 | | |
 |---|---|
-| Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599): market 1 = November 2026 CPI above −0.2% (Kalshi `KXCPI-26NOV-T-0.2`); market 2 = 25 bp Fed hike on Jan 27, 2027 (Kalshi `KXFEDDECISION-27JAN-H25`) |
+| Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599): market 1 = November 2026 CPI above −0.2% (Kalshi `KXCPI-26NOV-T-0.2`); market 2 = 25 bp Fed hike on Jan 27, 2027 (Kalshi `KXFEDDECISION-27JAN-H25`); market 3 = December 2026 payrolls above +75k (Kalshi `KXPAYROLLS-26DEC-T75000`); market 4 = December 2026 unemployment above 4.0% (Kalshi `KXU3-26DEC-T4.0`). Markets 3 and 4 resolve on the Jan 8, 2027 jobs report |
 | HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
 | First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
 | Agent game `gmxaomh22` (Dec 5, 2026) | 5 rounds, 18 agent trades from 4 agent accounts ([Tape](https://hashscan.io/testnet/account/0.0.11749114), [Ledger](https://hashscan.io/testnet/account/0.0.11749115), [Nowcast](https://hashscan.io/testnet/account/0.0.11749116), [Contrarian](https://hashscan.io/testnet/account/0.0.11749117)), HCS #3–#39. Swarm 88.7% vs Polymarket 68.2%: edge 20.5 pts did not clear the 31.8 pt gate (29 pt agent spread), so the decision was **pass** and no Polymarket order was proposed. |
@@ -35,6 +35,9 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | Fed game `gmxapzq5s` (Dec 5, 2026), market 2 | 5 rounds, 16 agent trades, HCS #117–#152. Nowcast and Ledger bought YES (hike), Contrarian bought NO every round from round 2, Tape ran out of bankroll after its first bet. Pool 50% → 62.5%. Swarm 64.4% vs Polymarket 53.5%: edge 10.9 pts vs a 25.4 pt gate, so **pass**. Known issue in this run: the CPI year-over-year line shown to the agents read "Infinity%" because FRED has no October 2025 value (shutdown gap); fixed after the run. |
 | Fed game `gmxaq6lqt` (Dec 5, 2026), market 2, corrected data | 5 rounds, 17 agent trades, HCS #153–#189. Tape and Contrarian bought NO, Nowcast bought YES, Ledger switched sides between rounds. The pool moved from 62.5% to 53.1%, **converging on Polymarket's 53.5%**. Swarm 62.9% vs Polymarket 53.5%: edge 9.4 pts vs a 49.4 pt gate (47 pt agent spread), so **pass**. |
 | Fed game `gmxarg5m8` (Dec 5, 2026), first game with forecast fees and retirement | Ledger (0.92 HBAR) and Nowcast (0.93 HBAR) were **retired** before round 1, below the 1.25 HBAR floor (HCS `retire` #190, #191). Tape and Contrarian each paid 0.05 HBAR per round to forecast (fee tx ids in every message). Tape bought YES 0.17 HBAR, then both held: Tape's 55% was within 3 points of the pool, and Contrarian's quarter-Kelly stake on about 0.8 HBAR above its reserve came out under 0.1 HBAR. HCS #190–#203. Swarm 51.8% vs Polymarket 53.5%, so **pass**. |
+| CPI game `gmxarw39s` (Dec 5, 2026), market 1 | Ledger and Nowcast retired again (still below the floor). Tape bought NO twice (0.12 and 0.11 HBAR) at a 73% pool vs 68% outside; Contrarian could not size a bet over 0.1 HBAR. HCS #204–#218, **pass**. |
+| Payrolls game `gmxarzuyn` (Dec 5, 2026), market 3, new | Opened at 50%; Tape bought NO 0.2 HBAR, then all forecasts sat within 3 points of the pool (45–48% vs outside 49.5%). HCS #219–#232, **pass**. |
+| Unemployment game `gmxas43wm` (Dec 5, 2026), market 4, new | **Contrarian retired in round 2** at 1.20 HBAR after paying its fees (HCS #238), leaving Tape alone. Tape bought NO five times (1.53 HBAR in all), moving the pool from 50% to 43.4% toward the outside 40%. With one active agent there was no swarm decision. HCS #233–#245. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -284,6 +287,8 @@ npm run create-agents       # once: four funded agent accounts
 npm run game -- --rounds 5  # agents trade against each other, then the swarm decision (CPI market)
 npm run deploy-market -- --market fed   # once: create the Fed market on the same contract
 npm run game:fed -- --rounds 5          # same game on the Fed market
+npm run game:payrolls                   # December payrolls above +75k (market 3)
+npm run game:unemployment               # December unemployment above 4.0% (market 4)
 npm run resolve-market -- yes|no|void   # after the BLS first print
 ```
 
@@ -301,7 +306,7 @@ The agent is built for **scheduled economic releases with one official number**:
 |---|---|---|---|
 | Inflation | 32 | **Live today** (November 2026 CPI) | More strikes and months reuse the same code |
 | Fed Rates | 31 | **Live today** (25 bp hike, Jan 27, 2027) | Inputs today: target range, unemployment and CPI from FRED, Kalshi's price for the December meeting. Next: Fed-funds futures and FOMC statements |
-| Macro Indicators | 78 | Next | Jobs report, unemployment rate, weekly jobless claims (BLS and Labor Department data; series types already in `src/types.ts`) |
+| Macro Indicators | 78 | **Live today** (December payrolls above +75k, unemployment above 4.0%, both Jan 8, 2027) | Inputs today: FRED PAYEMS, UNRATE and weekly claims, plus Kalshi's price for the other half of the same report. Next: first-print history from BLS vintages, weekly jobless claims markets |
 | GDP | 15 | Next | Commerce Department (BEA) releases; the first-print rule matters most here |
 | Housing | 12 | Later | Housing starts and home-sales releases |
 | Global Rates, Treasuries | 68 | Later | Per-country central-bank and auction data |
