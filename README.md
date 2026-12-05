@@ -314,7 +314,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 59 TypeScript unit tests (node:test), no network
+npm run test:unit           # 66 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -369,9 +369,9 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **86 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **93 tests**, none of which touch the network or spend HBAR:
 
-- **59 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, secret redaction, the demo-trade scan, and quoting of past notes in prompts:
+- **66 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
   - the game's `sizeBet`: reserve, game budget, price-impact holds;
@@ -407,6 +407,14 @@ Also planned:
 - API keys and private keys are removed from every top-level error message.
 - An agent's past reasoning goes back into its prompt only as stripped, quoted data.
 - The demo-trade check scans oldest-first and stops at the first match. If the topic is too long to scan, it refuses rather than allowing a second demo trade.
+
+**Third review (Dec 6, 2026). Fixed:**
+- Model calls now require the signed text to be exactly `model:requestHash:responseHash` for TEE calls, or `requestHash:responseHash` for gateway calls. That is the same contract `verify-signatures` checks later, and the model id is the pinned one, not a gateway alias.
+- Every HCS message has secrets scrubbed before it's sent, including mid-game failure notes. Hex keys are redacted with and without `0x`.
+- A signed message that's too big for one HCS chunk now drops its note. If it still doesn't fit, the send fails instead of silently dropping the signature.
+- `verify-signatures` fails on an unsigned forecast instead of skipping it.
+- The Polymarket proposal prices a side on all its buckets and errors on a missing one, the same rule as the consensus price.
+- The game warns if the mirror node is still behind 15 s after a bet.
 
 The rest is documented under [Trust model](#trust-model-what-is-and-isnt-proven).
 

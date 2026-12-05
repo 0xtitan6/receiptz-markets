@@ -1,3 +1,4 @@
+import { errorText } from "../config.js";
 import { sha256 } from "../hash.js";
 import { parseJsonObject } from "../json.js";
 import { capLogOddsDelta, logOddsToProb, probToLogOdds } from "../logodds.js";
@@ -57,7 +58,7 @@ export async function collectVotes(request: JuryRequest): Promise<JuryVote[]> {
         return toVote(await completeChat({ model, messages, attested: false }));
       } catch (first) {
         // One retry: slow responses and empty completions are usually transient.
-        console.warn(`  juror ${model} retrying: ${first instanceof Error ? first.message : String(first)}`);
+        console.warn(`  juror ${model} retrying: ${errorText(first)}`);
         return toVote(await completeChat({ model, messages, attested: false }));
       }
     }),
@@ -67,7 +68,7 @@ export async function collectVotes(request: JuryRequest): Promise<JuryVote[]> {
     if (result.status === "fulfilled") {
       votes.push(result.value);
     } else {
-      const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      const reason = errorText(result.reason);
       console.warn(`  juror ${JURY_MODELS[index]} failed: ${reason}`);
     }
   });

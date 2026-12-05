@@ -76,11 +76,17 @@ export function proposeOrder(
   totalUsdc: number,
 ): PolymarketProposal {
   const slugs = side === "yes" ? yesSlugs : noSlugs;
-  const legs = slugs
-    .map((slug) => buckets.get(slug))
-    .filter((bucket): bucket is Bucket => bucket !== undefined && bucket.price >= 0.01);
-  const sidePrice = legs.reduce((sum, leg) => sum + leg.price, 0);
+  // Every bucket on the side must be priced, the same rule as the consensus price; a missing one is an error.
+  const all = slugs.map((slug) => {
+    const bucket = buckets.get(slug);
+    if (!bucket) throw new Error(`Polymarket bucket ${slug} is missing`);
+    return bucket;
+  });
+  // The side costs the sum of all its buckets; buckets under 1 cent are priced but not bought.
+  const sidePrice = all.reduce((sum, bucket) => sum + bucket.price, 0);
+  const legs = all.filter((bucket) => bucket.price >= 0.01);
   if (legs.length === 0 || sidePrice <= 0) throw new Error(`No Polymarket buckets to buy for ${side}`);
+  const legsPrice = legs.reduce((sum, leg) => sum + leg.price, 0);
   return {
     side,
     sidePrice,
@@ -88,7 +94,7 @@ export function proposeOrder(
     legs: legs.map((leg) => ({
       slug: leg.slug,
       price: leg.price,
-      usdc: Math.round((totalUsdc * leg.price * 100) / sidePrice) / 100,
+      usdc: Math.round((totalUsdc * leg.price * 100) / legsPrice) / 100,
       yesTokenId: leg.yesTokenId,
     })),
   };

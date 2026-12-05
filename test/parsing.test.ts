@@ -65,9 +65,13 @@ describe("proposeOrder (Polymarket proposal, never placed)", () => {
     assert.equal(order.sidePrice, 0.4);
     assert.deepEqual(order.legs.map((l) => [l.slug, l.usdc]), [["a", 3], ["b", 1]]);
   });
-  it("skips buckets under 1 cent and unknown slugs", () => {
-    const order = proposeOrder("yes", buckets, ["a", "c", "zzz"], ["d"], 2);
-    assert.deepEqual(order.legs.map((l) => l.slug), ["a"]);
+  it("prices the side on every bucket but only buys buckets of 1 cent or more", () => {
+    const order = proposeOrder("yes", buckets, ["a", "c"], ["d"], 2);
+    assert.ok(Math.abs(order.sidePrice - 0.305) < 1e-12); // the 0.5-cent bucket still counts in the price
+    assert.deepEqual(order.legs.map((l) => [l.slug, l.usdc]), [["a", 2]]);
+  });
+  it("throws when a bucket is missing, like the consensus price does", () => {
+    assert.throws(() => proposeOrder("yes", buckets, ["a", "zzz"], ["d"], 2), /missing/);
   });
   it("throws when the side has nothing to buy", () => {
     assert.throws(() => proposeOrder("no", buckets, ["a"], ["c"], 2));

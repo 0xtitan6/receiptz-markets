@@ -25,7 +25,9 @@ async function main(): Promise<void> {
   for (const entry of entries.reverse()) {
     const m = entry.message!;
     if (!m.signature || !m.modelId || !m.requestHash || !m.responseHash) {
-      console.log(`#${entry.sequenceNumber}  no signature on HCS (dropped to fit 1,024 bytes, or unsigned)`);
+      // An unsigned forecast is a failure, not a skip: nothing ties it to the attested model.
+      failed += 1;
+      console.log(`#${entry.sequenceNumber}  FAIL: no signature on HCS, so it cannot be verified`);
       continue;
     }
     const signer = recoverSigner(`${m.modelId}:${m.requestHash}:${m.responseHash}`, m.signature);

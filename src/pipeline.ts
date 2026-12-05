@@ -1,6 +1,6 @@
 import { BANKROLL_HBAR, MIN_STAKE_HBAR } from "./contracts/november2026Cpi.js";
 import { attestForecast } from "./commit/committer.js";
-import { loadConfig, missingConfig } from "./config.js";
+import { errorText, loadConfig, missingConfig } from "./config.js";
 import { fetchHistory } from "./data/bls.js";
 import { fetchLeadingIndicators } from "./data/indicators.js";
 import { fetchConsensusPrice } from "./data/markets.js";
@@ -169,7 +169,7 @@ export async function runPreRelease(input: PipelineInput): Promise<PreReleaseRes
         stakeTinybars: hbarToTinybars(decision.stakeHbar),
       });
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = errorText(error);
       await appendHcsLog({
         ...base,
         kind: "pass",
