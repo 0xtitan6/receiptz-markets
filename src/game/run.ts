@@ -20,6 +20,7 @@ import { completeChat } from "../near/client.js";
 import type { ConsensusPrice } from "../types.js";
 import { loadAgentAccounts, type AgentAccount } from "./agents.js";
 import { gameMarketFromArgs, type GameMarket } from "./markets.js";
+import { GAME_LIMITS, kellyStakeHbar } from "./sizing.js";
 import { fetchBuckets, proposeOrder } from "./polymarket.js";
 
 /**
@@ -35,20 +36,6 @@ import { fetchBuckets, proposeOrder } from "./polymarket.js";
  * waits for a human yes. No real-money order is placed by this program.
  */
 
-/** Per-agent guardrails. */
-const GAME_LIMITS = {
-  /** Most an agent stakes in one game. */
-  budgetHbar: 8,
-  /** HBAR an agent always keeps for fees; it never bets below this balance. */
-  reserveHbar: 1,
-  maxBetHbar: 1,
-  minBetHbar: 0.1,
-  /** Minimum |forecast − pool price| before an agent bets. */
-  minEdge: 0.03,
-  /** Quarter Kelly (capped at 2%) is applied to this notional bankroll, so one bet is at most 1 HBAR. */
-  kellyBankrollHbar: 50,
-} as const;
-
 /** Polymarket proposal sizing: quarter Kelly on this bankroll, capped. */
 const POLYMARKET_BANKROLL_USDC = 100;
 const POLYMARKET_MAX_USDC = 5;
@@ -56,6 +43,8 @@ const POLYMARKET_MAX_USDC = 5;
 interface AgentState {
   agent: AgentAccount;
   spentHbar: number;
+  /** Most this agent may stake in this game, fixed from its balance at the start. */
+  gameBudgetHbar?: number;
   yesTinybars: bigint;
   noTinybars: bigint;
   lastProbability?: number;
@@ -152,7 +141,7 @@ async function askAgent(state: AgentState, prompt: string): Promise<{ probabilit
   }
 }
 
-/** Side and stake for one agent against the live pool, or undefined to hold. */
+/** Side and stake for one agent against the live pool, or a reason to hold. */
 function sizeBet(
   state: AgentState,
   probability: number,
@@ -162,21 +151,24 @@ function sizeBet(
   const edge = probability - market.yesPrice;
   if (Math.abs(edge) <= GAME_LIMITS.minEdge) return { hold: "edge below 3 points", edge };
   const side = edge > 0 ? "yes" : "no";
-  const budget = Math.min(GAME_LIMITS.budgetHbar - state.spentHbar, balanceHbar - GAME_LIMITS.reserveHbar);
-  if (budget < GAME_LIMITS.minBetHbar) return { hold: `out of bankroll (${balanceHbar.toFixed(2)} HBAR left)`, edge };
-  const bankroll = GAME_LIMITS.kellyBankrollHbar;
-  let stake = Math.min(GAME_LIMITS.maxBetHbar, budget, quarterKellySize(probability, market.yesPrice, side) * bankroll);
+  const available = balanceHbar - GAME_LIMITS.reserveHbar;
+  if (state.gameBudgetHbar === undefined) state.gameBudgetHbar = Math.max(0, available) * GAME_LIMITS.maxGameFraction;
+  const room = state.gameBudgetHbar - state.spentHbar;
+  if (available < GAME_LIMITS.minBetHbar || room < GAME_LIMITS.minBetHbar) {
+    return { hold: `out of bankroll (${balanceHbar.toFixed(2)} HBAR left)`, edge };
+  }
+  let stake = kellyStakeHbar(probability, market.yesPrice, side, available, room);
+  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR", edge };
   // Re-size on the price this stake would actually get.
   const fillYes =
     side === "yes"
       ? parimutuelFillPrice(market.yesPool, market.noPool, "yes", hbarToTinybars(stake))
       : 1 - parimutuelFillPrice(market.yesPool, market.noPool, "no", hbarToTinybars(stake));
-  if ((side === "yes" && fillYes >= probability) || (side === "no" && fillYes <= probability)) {
+  if (fillYes <= 0 || fillYes >= 1 || (side === "yes" && fillYes >= probability) || (side === "no" && fillYes <= probability)) {
     return { hold: "price impact eats the edge", edge };
   }
-  stake = Math.min(stake, quarterKellySize(probability, fillYes, side) * bankroll);
-  stake = Math.floor(stake * 100) / 100;
-  if (stake < GAME_LIMITS.minBetHbar) return { hold: "bet would be under 0.1 HBAR", edge };
+  stake = Math.min(stake, kellyStakeHbar(probability, fillYes, side, available, room));
+  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR after price impact", edge };
   return { side, stakeHbar: stake, edge };
 }
 

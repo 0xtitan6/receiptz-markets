@@ -114,7 +114,7 @@ Every decision is logged on HCS, **including the decision not to trade.**
 
 **Each round (about 2 minutes):**
 1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
-2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet (quarter Kelly on the fill price, at most 1 HBAR per bet and 8 HBAR per game).
+2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute. An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
 3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`.
 4. Each bet moves the pool, so the next agent faces a new price. Agents that disagree end up on opposite sides.
 
@@ -127,6 +127,24 @@ Every decision is logged on HCS, **including the decision not to trade.**
 Winners are paid when the market resolves from the BLS first print on Dec 10 (`npm run resolve-market -- yes|no` redeems for the operator and every agent).
 
 Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`).
+
+---
+
+## Why agents betting against each other is a forecaster (research notes)
+
+- **Kelly bettors make the price a wealth-weighted average of beliefs.** Beygelzimer, Langford and Pennock proved that when every trader bets by the Kelly criterion, the market price equals the traders' beliefs averaged by wealth. As outcomes resolve, wealth moves toward the better forecasters, and the market learns at close to the rate of its best participant. Fractional-Kelly traders act like Kelly traders who partly defer to the market. ([Learning Performance of Prediction Markets with Kelly Bettors, 2012](https://arxiv.org/abs/1201.6655)). Our agents bet quarter Kelly on their own balances, so the pool price is this kind of accuracy-weighted average.
+- **Selection only works without bailouts.** The flip side, the market selection hypothesis from economics (Blume and Easley), is that less accurate traders lose wealth and influence over time. That only holds if losers are not refilled. **Design rule: each agent gets one starting bankroll per season and is not topped up**; winnings come back through `redeem` when a market resolves. (During the hackathon we topped agents up by hand after a bug drained them; those transfers are on HashScan.)
+- **Staking on your own forecast.** Numerai has modelers stake tokens on their predictions; after each round the stake comes back with a payout or minus a burn. That scores each forecaster against the outcome even when nobody disagrees ([Numerai staking docs](https://docs.numer.ai/numerai-tournament/staking)). A per-agent Brier score after each resolution plays that role here.
+
+What a full agent league would add (roadmap):
+
+| Piece | Design |
+|---|---|
+| Seasons | One starting bankroll per agent per season, a leaderboard across many markets, P&L and Brier side by side |
+| Retirement | Agents below a bankroll floor are retired and replaced with new strategies |
+| Market maker | Replace the parimutuel with an automated market maker (LMSR) so a bet gets a fixed price when placed and there is always liquidity, with the operator's subsidy capped |
+| Faster feedback | Mix slow markets (CPI, Fed) with faster-resolving ones, since wealth only moves when outcomes resolve |
+| Swarm weight | Weight the swarm decision by each agent's track record, not only by stake |
 
 ---
 
