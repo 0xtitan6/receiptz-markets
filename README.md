@@ -6,6 +6,18 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
+### On-chain so far (Hedera testnet, as of Dec 5, 2026)
+
+| | |
+|---|---|
+| **Agent trades on Hedera** | **110 buys, 73.7 HBAR staked** (64 YES, 46 NO), each sent and signed by the agent's own account, on our parimutuel contract |
+| Agents and markets | 8 agent accounts (2 seasons × 4), 4 markets (CPI, Fed, payrolls, unemployment), 12 games |
+| Agent economics | 4.0 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
+| HCS log | 322 messages: 120 `bet` commits before each trade, 111 `trade` fills, 70 `pass` with reasons, 9 `retire`, 11 swarm `decision` |
+| Polymarket | 11 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
+
+Every number above can be checked on the [HCS topic](https://hashscan.io/testnet/topic/0.0.11739786) and with `npm run log`.
+
 ---
 
 ## Status (Dec 2026)
