@@ -1,0 +1,35 @@
+{
+  "name": "receiptz-markets",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Forecasting agent for scheduled US economic releases, with forecasts committed to Hedera before the data comes out.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "forecast": "tsx src/forecast.ts",
+    "forecast:demo": "tsx src/forecast.ts --demo",
+    "create-topic": "tsx src/scripts/createTopic.ts",
+    "deploy-market": "forge build && tsx src/scripts/deployMarket.ts",
+    "verify-market": "tsx src/scripts/verifyMarket.ts",
+    "resolve-market": "tsx src/scripts/resolveMarket.ts",
+    "log": "tsx src/scripts/log.ts",
+    "create-agents": "tsx src/scripts/createAgents.ts",
+    "game": "tsx src/game/run.ts",
+    "game:fed": "tsx src/game/run.ts --market fed",
+    "game:payrolls": "tsx src/game/run.ts --market payrolls --rounds 5",
+    "game:unemployment": "tsx src/game/run.ts --market unemployment --rounds 5",
+    "test:contracts": "forge test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}

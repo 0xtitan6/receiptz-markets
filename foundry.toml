@@ -1,0 +1,13 @@
+[profile.default]
+src = "solidity/src"
+test = "solidity/test"
+script = "solidity/script"
+out = "solidity/out"
+cache_path = "solidity/cache"
+libs = ["solidity/lib"]
+solc_version = "0.8.24"
+# Hedera's EVM supports up to Cancun; pin the target so deploys match HashScan verification.
+evm_version = "cancun"
+optimizer = true
+optimizer_runs = 200
+bytecode_hash = "ipfs"
