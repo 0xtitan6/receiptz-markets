@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { errorText, redactSecrets } from "../src/config.js";
 import { demoTradeUsed } from "../src/hedera/mirror.js";
-import { recoverSigner } from "../src/near/client.js";
+import { payload } from "../src/hedera/hcs.js";
+import { expectedSignedTexts, recoverSigner } from "../src/near/client.js";
+import type { HcsLogMessage } from "../src/types.js";
 
 // The demo forecast on HCS topic 0.0.11739786, message #1 (Dec 5, 2026).
 const HCS1 = {
@@ -77,5 +79,40 @@ describe("demoTradeUsed", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+describe("signed-text contract", () => {
+  const [model, req, res] = ["z-ai/glm-5.3-flash", "aa", "bb"];
+  it("TEE calls accept only model:request:response, the form verify-signatures checks", () => {
+    assert.deepEqual(expectedSignedTexts(model, req, res, true), ["z-ai/glm-5.3-flash:aa:bb"]);
+  });
+  it("gateway calls also accept request:response, and nothing looser", () => {
+    const allowed = expectedSignedTexts(model, req, res, false);
+    assert.ok(allowed.includes("aa:bb"));
+    assert.ok(!allowed.includes("bb:aa"));
+    assert.ok(!allowed.includes("prefix aa:bb"));
+  });
+  it("the real HCS #1 forecast's text matches the TEE form exactly", () => {
+    const [m, r, s2] = HCS1.text.split(":");
+    assert.deepEqual(expectedSignedTexts(m!, r!, s2!, true), [HCS1.text]);
+  });
+});
+
+describe("HCS payload", () => {
+  const base: HcsLogMessage = { kind: "forecast", forecastId: "f", committedAt: "t", signature: "0x" + "ab".repeat(65) };
+  it("drops the note, never the signature, to fit 1,024 bytes", () => {
+    const out = JSON.parse(payload({ ...base, note: "n".repeat(900) }));
+    assert.equal(out.note, undefined);
+    assert.equal(out.signature, base.signature);
+  });
+  it("refuses a signed message that still doesn't fit", () => {
+    assert.throws(() => payload({ ...base, reasoningHash: "h".repeat(1000) }), /refusing to drop the signature/);
+  });
+  it("scrubs secrets from anything written to HCS", () => {
+    process.env.TEST_HEX_KEY = "0x" + "c0ffee".repeat(8);
+    const out = payload({ kind: "pass", forecastId: "f", committedAt: "t", note: `failed: ${"c0ffee".repeat(8)}` });
+    assert.ok(!out.includes("c0ffee"), "the key without its 0x prefix must be redacted too");
+    delete process.env.TEST_HEX_KEY;
   });
 });

@@ -128,9 +128,14 @@ export function recoverSigner(text: string, signature: string): string | undefin
   }
 }
 
-function hashesMatch(signedText: string, requestHash: string, responseHash: string): boolean {
-  const text = signedText.toLowerCase();
-  return text.includes(requestHash.toLowerCase()) && text.includes(responseHash.toLowerCase());
+/**
+ * The exact text a signature must cover. TEE (model-level) signatures sign
+ * "model:requestHash:responseHash"; gateway signatures sign "requestHash:responseHash".
+ * Both forms were observed live on Dec 5, 2026. No other format is accepted.
+ */
+export function expectedSignedTexts(model: string, requestHash: string, responseHash: string, attested: boolean): string[] {
+  const tee = `${model}:${requestHash}:${responseHash}`;
+  return attested ? [tee] : [tee, `${requestHash}:${responseHash}`];
 }
 
 /**
@@ -207,7 +212,8 @@ export async function completeChat(input: {
   );
   const requestHash = sha256(sent.requestBody);
   const responseHash = sha256(sent.responseBody);
-  if (!signature.text || !hashesMatch(signature.text, requestHash, responseHash)) {
+  // Exact match, the same contract verify-signatures checks against HCS later.
+  if (!signature.text || !expectedSignedTexts(input.model, requestHash, responseHash, input.attested).includes(signature.text)) {
     throw new Error(
       `${input.model}: signature does not cover this request and response (${signature.signature_kind ?? "no kind"})`,
     );
@@ -223,7 +229,8 @@ export async function completeChat(input: {
   }
 
   return {
-    model: parsed.model || input.model,
+    // The model whose key was pinned and whose id is in the signed text, not an alias the gateway returns.
+    model: input.model,
     id: parsed.id,
     content,
     requestHash,

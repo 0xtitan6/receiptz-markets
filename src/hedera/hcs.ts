@@ -1,5 +1,5 @@
 import { TopicId, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
-import { loadConfig } from "../config.js";
+import { loadConfig, redactSecrets } from "../config.js";
 import type { HcsLogMessage } from "../types.js";
 import { hederaClient } from "./client.js";
 
@@ -13,12 +13,20 @@ export interface HcsReceipt {
 
 const CHUNK_BYTES = 1024;
 
-function payload(message: HcsLogMessage): string {
-  const full = JSON.stringify(message);
+/**
+ * Serialize one message for HCS. Secrets are scrubbed from every message as a backstop.
+ * If it is over 1,024 bytes the free-text note is dropped first; a signature is never
+ * dropped silently: a signed message that still doesn't fit is an error.
+ */
+export function payload(message: HcsLogMessage): string {
+  const scrub = (m: HcsLogMessage) => redactSecrets(JSON.stringify(m));
+  const full = scrub(message);
   if (Buffer.byteLength(full) <= CHUNK_BYTES) return full;
-  const trimmed = JSON.stringify({ ...message, signature: undefined });
-  if (Buffer.byteLength(trimmed) <= CHUNK_BYTES) return trimmed;
-  throw new Error(`HCS payload is ${Buffer.byteLength(trimmed)} bytes; the chunk limit is ${CHUNK_BYTES}`);
+  const withoutNote = scrub({ ...message, note: undefined });
+  if (Buffer.byteLength(withoutNote) <= CHUNK_BYTES) return withoutNote;
+  throw new Error(
+    `HCS payload is ${Buffer.byteLength(withoutNote)} bytes without its note; the chunk limit is ${CHUNK_BYTES}${message.signature ? " (refusing to drop the signature)" : ""}`,
+  );
 }
 
 /**

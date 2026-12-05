@@ -91,9 +91,15 @@ export function redact(text: string, secret: string): string {
 
 /** Every secret currently in the environment: API keys and all private keys (operator, agents, past seasons). */
 function secretValues(): string[] {
-  return Object.entries(process.env)
+  const values = Object.entries(process.env)
     .filter(([name, value]) => value && value.length >= 8 && /(_KEY|_PRIVATE_KEY|API_KEY|TOKEN|SECRET)$/.test(name))
     .map(([, value]) => value!.trim());
+  // Hex keys can surface with or without a 0x prefix, so redact both forms.
+  const variants = values.flatMap((value) =>
+    /^0x[0-9a-f]+$/i.test(value) ? [value, value.slice(2)] : /^[0-9a-f]{32,}$/i.test(value) ? [value, `0x${value}`] : [value],
+  );
+  // Longest first, so a key is never partly redacted by a shorter one it contains.
+  return [...new Set(variants)].sort((a, b) => b.length - a.length);
 }
 
 /** Remove every known secret from text before it is printed or thrown. */

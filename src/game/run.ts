@@ -87,12 +87,13 @@ async function accountBalanceHbar(accountId: string): Promise<number> {
 }
 
 /** Wait (up to ~15 s) until the mirror node shows a pot of at least `tinybars`. */
-async function waitForPot(config: Parameters<typeof readMarket>[0], tinybars: bigint): Promise<void> {
+async function waitForPot(config: Parameters<typeof readMarket>[0], tinybars: bigint): Promise<boolean> {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const market = await readMarket(config).catch(() => undefined);
-    if (market && market.yesPool + market.noPool >= tinybars) return;
+    if (market && market.yesPool + market.noPool >= tinybars) return true;
     await new Promise((resolve) => setTimeout(resolve, 1_500));
   }
+  return false;
 }
 
 function flag(name: string, fallback: number): number {
@@ -260,7 +261,7 @@ async function main(): Promise<void> {
     try {
       consensus = await fetchConsensusPrice(rule);
     } catch (error) {
-      console.warn(`  outside prices unavailable this round, reusing last: ${(error as Error).message}`);
+      console.warn(`  outside prices unavailable this round, reusing last: ${errorText(error)}`);
     }
     const opening = await readMarket(marketConfig);
     console.log("");
@@ -276,7 +277,7 @@ async function main(): Promise<void> {
           balance = await accountBalanceHbar(state.agent.accountId);
         } catch (error) {
           // A network blip sits the agent out this round; it is not a reason to retire it.
-          console.log(`  ${state.agent.name.padEnd(10)} sits out: ${(error as Error).message.slice(0, 80)}`);
+          console.log(`  ${state.agent.name.padEnd(10)} sits out: ${errorText(error).slice(0, 80)}`);
           return;
         }
         if (balance < GAME_STAKES.retireFloorHbar) {
@@ -292,7 +293,7 @@ async function main(): Promise<void> {
           );
           state.feesHbar += GAME_STAKES.thinkFeeHbar;
         } catch (error) {
-          await retire(state, round, balance, `could not pay the forecast fee: ${(error as Error).message}`);
+          await retire(state, round, balance, `could not pay the forecast fee: ${errorText(error)}`);
         }
       }),
     );
@@ -317,7 +318,7 @@ async function main(): Promise<void> {
       const forecast = forecasts[i]!;
       if (state.retired || !state.feeTxId) continue;
       if (forecast.status === "rejected") {
-        console.log(`  ${state.agent.name.padEnd(10)} sat out: ${(forecast.reason as Error).message.slice(0, 80)}`);
+        console.log(`  ${state.agent.name.padEnd(10)} sat out: ${errorText(forecast.reason).slice(0, 80)}`);
         continue;
       }
       const { probability, reasoning } = forecast.value;
@@ -370,7 +371,7 @@ async function main(): Promise<void> {
           Number(marketId),
         );
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = errorText(error);
         await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", forecastSeq: commit.sequenceNumber, note: `trade failed: ${reason}`.slice(0, 200) });
         console.log(`  ${state.agent.name.padEnd(10)} trade failed: ${reason.slice(0, 120)}`);
         continue;
@@ -381,7 +382,9 @@ async function main(): Promise<void> {
       else state.noTinybars += fill.stakeTinybars;
       bets.push({ round, agent: state.agent.name, probability, side: sized.side, stakeHbar: sized.stakeHbar, poolPrice: market.yesPrice });
       // Let the mirror node catch up so the next agent sizes against the pool including this bet.
-      await waitForPot(marketConfig, market.yesPool + market.noPool + fill.stakeTinybars);
+      if (!(await waitForPot(marketConfig, market.yesPool + market.noPool + fill.stakeTinybars))) {
+        console.warn("  mirror node still behind after 15 s: the next agent may size against a stale pool");
+      }
       try {
         await appendHcsLog({
           ...base,
@@ -396,7 +399,7 @@ async function main(): Promise<void> {
         });
       } catch (error) {
         // The trade itself succeeded (its bet commit is on HCS); only the fill message is missing.
-        console.warn(`  ${state.agent.name.padEnd(10)} fill not logged to HCS: ${(error as Error).message.slice(0, 100)} (tx ${fill.transactionId})`);
+        console.warn(`  ${state.agent.name.padEnd(10)} fill not logged to HCS: ${errorText(error).slice(0, 100)} (tx ${fill.transactionId})`);
       }
       console.log(
         `  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  buys ${sized.side.toUpperCase()} ${sized.stakeHbar} HBAR at ${pct(fill.fillPrice)} -> pool ${pct(fill.yesPriceAfter)}  (HCS #${commit.sequenceNumber}, ${fill.transactionId})`,
