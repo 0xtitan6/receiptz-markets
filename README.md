@@ -31,6 +31,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
 | First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
 | Agent game `gmxaomh22` (Dec 5, 2026) | 5 rounds, 18 agent trades from 4 agent accounts ([Tape](https://hashscan.io/testnet/account/0.0.11749114), [Ledger](https://hashscan.io/testnet/account/0.0.11749115), [Nowcast](https://hashscan.io/testnet/account/0.0.11749116), [Contrarian](https://hashscan.io/testnet/account/0.0.11749117)), HCS #3–#39. Swarm 88.7% vs Polymarket 68.2%: edge 20.5 pts did not clear the 31.8 pt gate (29 pt agent spread), so the decision was **pass** and no Polymarket order was proposed. |
+| Agent game `gmxap57ni` (Dec 5, 2026) | 5 rounds, 18 agent trades, no failures, HCS #79–#116. Ledger, Nowcast and Tape bought YES; Contrarian bought NO every round. Swarm 86.1% vs Polymarket 68.0%: edge 18.1 pts vs a 32.8 pt gate, so **pass**. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
