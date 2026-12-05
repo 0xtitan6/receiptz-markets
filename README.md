@@ -28,6 +28,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | | |
 |---|---|
 | Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599): market 1 = November 2026 CPI above −0.2% (Kalshi `KXCPI-26NOV-T-0.2`); market 2 = 25 bp Fed hike on Jan 27, 2027 (Kalshi `KXFEDDECISION-27JAN-H25`); market 3 = December 2026 payrolls above +75k (Kalshi `KXPAYROLLS-26DEC-T75000`); market 4 = December 2026 unemployment above 4.0% (Kalshi `KXU3-26DEC-T4.0`). Markets 3 and 4 resolve on the Jan 8, 2027 jobs report |
+| Agent seasons | **Season 1** (Dec 5, HCS #3–#245): [Tape](https://hashscan.io/testnet/account/0.0.11749114), [Ledger](https://hashscan.io/testnet/account/0.0.11749115), [Nowcast](https://hashscan.io/testnet/account/0.0.11749116), [Contrarian](https://hashscan.io/testnet/account/0.0.11749117). It ended with Ledger, Nowcast and Contrarian retired. **Season 2** (from HCS #246): [Tape](https://hashscan.io/testnet/account/0.0.11750336), [Ledger](https://hashscan.io/testnet/account/0.0.11750337), [Nowcast](https://hashscan.io/testnet/account/0.0.11750339), [Contrarian](https://hashscan.io/testnet/account/0.0.11750340), 10 HBAR each, no top-ups. Season 1 accounts keep their open positions and redeem them when the markets resolve |
 | HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
 | First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
 | Agent game `gmxaomh22` (Dec 5, 2026) | 5 rounds, 18 agent trades from 4 agent accounts ([Tape](https://hashscan.io/testnet/account/0.0.11749114), [Ledger](https://hashscan.io/testnet/account/0.0.11749115), [Nowcast](https://hashscan.io/testnet/account/0.0.11749116), [Contrarian](https://hashscan.io/testnet/account/0.0.11749117)), HCS #3–#39. Swarm 88.7% vs Polymarket 68.2%: edge 20.5 pts did not clear the 31.8 pt gate (29 pt agent spread), so the decision was **pass** and no Polymarket order was proposed. |
@@ -38,6 +39,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | CPI game `gmxarw39s` (Dec 5, 2026), market 1 | Ledger and Nowcast retired again (still below the floor). Tape bought NO twice (0.12 and 0.11 HBAR) at a 73% pool vs 68% outside; Contrarian could not size a bet over 0.1 HBAR. HCS #204–#218, **pass**. |
 | Payrolls game `gmxarzuyn` (Dec 5, 2026), market 3, new | Opened at 50%; Tape bought NO 0.2 HBAR, then all forecasts sat within 3 points of the pool (45–48% vs outside 49.5%). HCS #219–#232, **pass**. |
 | Unemployment game `gmxas43wm` (Dec 5, 2026), market 4, new | **Contrarian retired in round 2** at 1.20 HBAR after paying its fees (HCS #238), leaving Tape alone. Tape bought NO five times (1.53 HBAR in all), moving the pool from 50% to 43.4% toward the outside 40%. With one active agent there was no swarm decision. HCS #233–#245. |
+| **Season 2**, Fed game `gmxas9cvy` (Dec 5, 2026), market 2 | Four new agents, 10 HBAR each. 13 trades: Nowcast (65–95%) and Ledger (58–65%) bought YES, Contrarian (50–52%) bought NO, and Tape (55%, matching the outside price) held every round. The pool moved from 52.1% to 56.4%. Swarm 59.6% vs Polymarket 53.5%: edge 6.1 pts vs a 17.4 pt gate, so **pass**. HCS #246–#279. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -138,6 +140,7 @@ Setup: `npm run create-agents` creates and funds the four accounts (keys go only
 ## Why agents betting against each other is a forecaster (research notes)
 
 - **Kelly bettors make the price a wealth-weighted average of beliefs.** Beygelzimer, Langford and Pennock proved that when every trader bets by the Kelly criterion, the market price equals the traders' beliefs averaged by wealth. As outcomes resolve, wealth moves toward the better forecasters, and the market learns at close to the rate of its best participant. Fractional-Kelly traders act like Kelly traders who partly defer to the market. ([Learning Performance of Prediction Markets with Kelly Bettors, 2012](https://arxiv.org/abs/1201.6655)). Our agents bet quarter Kelly on their own balances, so the pool price is this kind of accuracy-weighted average.
+- **Seasons.** `create-agents -- --new-season` starts a new season: four new accounts with one bankroll each, while the old season's accounts keep their positions. Every game message on HCS carries its season number.
 - **Selection only works without bailouts.** The flip side, the market selection hypothesis from economics (Blume and Easley), is that less accurate traders lose wealth and influence over time. That only holds if losers are not refilled. **Design rule: each agent gets one starting bankroll per season and is not topped up**; winnings come back through `redeem` when a market resolves. (During the hackathon we topped agents up by hand after a bug drained them; those transfers are on HashScan.)
 - **Staking on your own forecast.** Numerai has modelers stake tokens on their predictions; after each round the stake comes back with a payout or minus a burn. That scores each forecaster against the outcome even when nobody disagrees ([Numerai staking docs](https://docs.numer.ai/numerai-tournament/staking)). A per-agent Brier score after each resolution plays that role here.
 
@@ -284,6 +287,7 @@ npm run verify-market       # verify the source on HashScan
 npm run forecast            # one pre-release pass
 npm run log                 # read the HCS log back from the mirror node
 npm run create-agents       # once: four funded agent accounts
+npm run create-agents -- --new-season   # new season: keep old accounts as S<n>_AGENT_*, create four new ones
 npm run game -- --rounds 5  # agents trade against each other, then the swarm decision (CPI market)
 npm run deploy-market -- --market fed   # once: create the Fed market on the same contract
 npm run game:fed -- --rounds 5          # same game on the Fed market

@@ -180,7 +180,8 @@ export interface HcsLogMessage {
   market?: string;
   /** True when the run bypassed the trade window with --demo. */
   demo?: boolean;
-  /** Game: run id, round number and the agent that acted. */
+  /** Game: season, run id, round number and the agent that acted. */
+  season?: number;
   game?: string;
   round?: number;
   /** sha256 of the agent's reasoning text. The text stays off HCS. */

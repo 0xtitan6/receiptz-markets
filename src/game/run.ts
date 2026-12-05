@@ -18,7 +18,7 @@ import {
 import { asProbability, parseJsonObject } from "../json.js";
 import { completeChat } from "../near/client.js";
 import type { ConsensusPrice } from "../types.js";
-import { loadAgentAccounts, type AgentAccount } from "./agents.js";
+import { currentSeason, loadAgentAccounts, type AgentAccount } from "./agents.js";
 import { gameMarketFromArgs, type GameMarket } from "./markets.js";
 import { GAME_LIMITS, GAME_STAKES, kellyStakeHbar } from "./sizing.js";
 import { payHbar } from "../hedera/transfer.js";
@@ -200,8 +200,9 @@ async function main(): Promise<void> {
   }
 
   const game = `g${Date.now().toString(36)}`;
+  const season = currentSeason();
   const forecastId = `${rule.series}:${rule.referenceMonth}:${rule.kalshiTicker}`;
-  console.log(`Game ${game}: ${agents.length} agents, ${rounds} rounds on ${config.marketContractId}#${marketId}`);
+  console.log(`Season ${season}, game ${game}: ${agents.length} agents, ${rounds} rounds on ${config.marketContractId}#${marketId}`);
   console.log(`  ${rule.question}`);
 
   const [evidence, firstConsensus] = await Promise.all([gameMarket.loadEvidence(), fetchConsensusPrice(rule)]);
@@ -218,6 +219,7 @@ async function main(): Promise<void> {
     await appendHcsLog({
       kind: "retire",
       forecastId,
+      season,
       game,
       round,
       agent: `${state.agent.name}@${state.agent.accountId}`,
@@ -295,6 +297,7 @@ async function main(): Promise<void> {
 
       const base = {
         forecastId,
+        season,
         game,
         round,
         agent: `${state.agent.name}@${state.agent.accountId}`,
@@ -399,6 +402,7 @@ async function main(): Promise<void> {
   const decisionReceipt = await appendHcsLog({
     kind: "decision",
     forecastId,
+    season,
     game,
     committedAt: new Date().toISOString(),
     market: `${final.contractId}#${final.marketId}`,
@@ -436,6 +440,7 @@ async function main(): Promise<void> {
     await appendHcsLog({
       kind: "polymarket",
       forecastId,
+      season,
       game,
       committedAt: new Date().toISOString(),
       action: approved && placed ? "trade" : "pass",

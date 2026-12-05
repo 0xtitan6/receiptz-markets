@@ -2,7 +2,7 @@ import { ContractFunctionParameters, ContractId } from "@hiero-ledger/sdk";
 import { loadConfig } from "../config.js";
 import { hederaClient } from "../hedera/client.js";
 import { callMarket, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
-import { loadAgentAccounts } from "../game/agents.js";
+import { loadAgentAccounts, loadPastSeasonAccounts } from "../game/agents.js";
 import { gameMarketFromArgs } from "../game/markets.js";
 
 /**
@@ -47,7 +47,8 @@ async function main(): Promise<void> {
   // Game agents redeem from their own accounts.
   let agents: ReturnType<typeof loadAgentAccounts> = [];
   try {
-    agents = loadAgentAccounts();
+    // Past seasons' agents keep their positions and redeem too.
+    agents = [...loadAgentAccounts(), ...loadPastSeasonAccounts()];
   } catch {
     agents = [];
   }

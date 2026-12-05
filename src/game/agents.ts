@@ -46,8 +46,36 @@ export interface AgentAccount extends AgentSpec {
   privateKey: string;
 }
 
-export function agentEnvNames(index: number): { id: string; key: string } {
-  return { id: `AGENT_${index}_ID`, key: `AGENT_${index}_KEY` };
+/**
+ * .env names for an agent. The current season uses AGENT_n_*; a finished season's
+ * accounts are kept as S<season>_AGENT_n_* so their positions can still be redeemed.
+ */
+export function agentEnvNames(index: number, season?: number): { id: string; key: string } {
+  const prefix = season === undefined ? "" : `S${season}_`;
+  return { id: `${prefix}AGENT_${index}_ID`, key: `${prefix}AGENT_${index}_KEY` };
+}
+
+/** Current season number (GAME_SEASON in .env), 1 if unset. */
+export function currentSeason(): number {
+  loadConfig();
+  const season = Number((process.env.GAME_SEASON ?? "1").trim() || "1");
+  if (!Number.isInteger(season) || season < 1) throw new Error("GAME_SEASON must be a positive integer");
+  return season;
+}
+
+/** Every agent account from earlier seasons still in .env, for redeeming old positions. */
+export function loadPastSeasonAccounts(): Array<AgentAccount & { season: number }> {
+  const current = currentSeason();
+  const accounts: Array<AgentAccount & { season: number }> = [];
+  for (let season = 1; season < current; season += 1) {
+    for (const spec of GAME_AGENTS) {
+      const names = agentEnvNames(spec.index, season);
+      const accountId = (process.env[names.id] ?? "").trim();
+      const privateKey = (process.env[names.key] ?? "").trim();
+      if (accountId && privateKey) accounts.push({ ...spec, accountId, privateKey, season });
+    }
+  }
+  return accounts;
 }
 
 /** Accounts written by npm run create-agents. Throws if any is missing. */

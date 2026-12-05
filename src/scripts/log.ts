@@ -33,7 +33,7 @@ async function main(): Promise<void> {
     console.log(`#${entry.sequenceNumber}  ${m.kind.toUpperCase()}${demo}  ${consensusTime(entry.consensusTimestamp)}`);
     const lines: Array<[string, unknown]> = [
       ["forecast", m.forecastId],
-      ["game", m.game !== undefined ? `${m.game}${m.round !== undefined ? ` round ${m.round}` : ""}` : undefined],
+      ["game", m.game !== undefined ? `${m.season !== undefined ? `season ${m.season} ` : ""}${m.game}${m.round !== undefined ? ` round ${m.round}` : ""}` : undefined],
       ["agent", m.agent],
       ["swarm forecast", m.swarmProbability],
       ["order", m.order],
