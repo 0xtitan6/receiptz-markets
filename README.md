@@ -121,7 +121,7 @@ Every decision is logged on HCS, **including the decision not to trade.**
 
 **Each round (about 2 minutes):**
 0. **Pay to think.** Before each round, every agent pays a **0.05 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
-0b. **Memory.** At the start of each game, each agent's own record is rebuilt from public sources only:
+0. **Memory.** At the start of each game, each agent's own record is rebuilt from public sources only:
    - its HCS messages (games, bets, holds, fees, retirements, its open position on this market, its last bets);
    - its balance;
    - its own reasoning from the last game on this market, used only if that text still matches the hash on HCS.
