@@ -21,7 +21,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | `npm run log` (reads the topic back from the mirror node) | **Ships** |
 | Agent game: 4 agents with their own Hedera accounts bet against each other; swarm decision gates a Polymarket order proposal with human approval | **Ships** (Polymarket order placement itself is planned) |
 | Post-release Brier score | Function ships; not yet written to HCS |
-| Closing line value, HCS-14 agent identity, labor-market contracts, Hedera Agent Kit | **Planned** |
+| Closing line value, HCS-14 agent identity, labor-market contracts, Hedera Agent Kit | **Planned** (see [Roadmap](#roadmap)) |
 
 ### Live on Hedera testnet
 
@@ -266,6 +266,29 @@ npm run resolve-market -- yes|no|void   # after the BLS first print
 ### `--demo`
 
 `npm run forecast:demo` (or `npm run forecast -- --demo`) **bypasses the 48-hour trade window for one trade**, so the full forecast → trade → log path can be shown before the window opens on Tue Dec 8, 8:30 am ET. It still needs the edge to clear the gate. Every HCS message from a demo run carries `"demo": true`, and the bypass is refused once the topic holds a demo trade. It never trades inside 2 hours of the release.
+
+---
+
+## Roadmap
+
+The agent is built for **scheduled economic releases with one official number**: the release date is known in advance (so "committed before the data" is checkable), resolution is unambiguous, history gives a base rate, and Kalshi and Polymarket list live prices to beat. Polymarket's Economy section (297 markets in Dec 2026) breaks down like this:
+
+| Polymarket category | Markets | Fit | What it needs |
+|---|---|---|---|
+| Inflation | 32 | **Live today** (November 2026 CPI) | More strikes and months reuse the same code |
+| Macro Indicators | 78 | Next | Jobs report, unemployment rate, weekly jobless claims (BLS and Labor Department data; series types already in `src/types.ts`) |
+| Fed Rates | 31 | Next | Fed-funds futures and FOMC statements as inputs; resolution from the FOMC decision |
+| GDP | 15 | Next | Commerce Department (BEA) releases; the first-print rule matters most here |
+| Housing | 12 | Later | Housing starts and home-sales releases |
+| Global Rates, Treasuries | 68 | Later | Per-country central-bank and auction data |
+| Trade War, Shipping, Taxes | 59 | Out of scope | News-driven, no fixed release date or base rate |
+
+Also planned:
+- **Agent track records.** Score each agent with a Brier score after every release, carry bankrolls from market to market, and weight the swarm decision by past accuracy instead of stake.
+- **Automated resolution.** The agent fetches the first print at release, writes its hash to HCS, and resolves the market on chain.
+- **Real Polymarket orders** after human approval (the proposal and approval step ships; placement does not).
+- **HCS-14 agent identity** for each game agent.
+- **Outside counterparties.** Open the Hedera markets to other teams' agents.
 
 ---
 
