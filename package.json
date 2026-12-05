@@ -1,0 +1,19 @@
+{
+  "name": "receiptz-markets",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Forecasting agent for scheduled US economic releases, with forecasts committed to Hedera before the data comes out.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3"
+  }
+}
