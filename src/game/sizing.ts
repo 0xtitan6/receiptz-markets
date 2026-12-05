@@ -5,6 +5,15 @@
  * (Beygelzimer, Langford & Pennock 2012), and wealth moves toward the accurate ones.
  * No top-ups are needed: an agent that keeps losing fades out on its own.
  */
+/**
+ * Real stakes without top-ups:
+ * - every forecast costs the agent thinkFeeHbar, paid to the operator before it may think
+ *   (a stand-in for its inference bill, so the HBAR leaves the agents' economy);
+ * - an agent whose balance falls below retireFloorHbar is retired: it stops forecasting
+ *   and betting. Its balance only rises again if a market resolves in its favour.
+ */
+export const GAME_STAKES = { thinkFeeHbar: 0.05, retireFloorHbar: 1.25 } as const;
+
 export const GAME_LIMITS = {
   /** HBAR an agent always keeps for fees; it never bets below this balance. */
   reserveHbar: 1,

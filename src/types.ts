@@ -139,7 +139,7 @@ export interface TradeDecision {
   reason: string;
 }
 
-export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "bet" | "decision" | "polymarket";
+export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "bet" | "decision" | "polymarket" | "retire";
 
 /**
  * Audit-log payload. Keep it under 1,024 bytes per HCS chunk.
@@ -188,6 +188,11 @@ export interface HcsLogMessage {
   agent?: string;
   /** Game decision: stake-weighted swarm probability and the agents' spread. */
   swarmProbability?: number;
+  /** Forecast fee the agent paid the operator, and its transaction id. */
+  feeHbar?: number;
+  feeTxId?: string;
+  /** Agent balance in HBAR when it was read (retirement checks). */
+  balanceHbar?: number;
   /** Proposed Polymarket order, short form, e.g. "YES 3 USDC over 3 buckets". */
   order?: string;
 }

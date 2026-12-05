@@ -113,6 +113,7 @@ Every decision is logged on HCS, **including the decision not to trade.**
 | Contrarian | `x-ai/grok-4.6` | Looks for crowded trades in the pool |
 
 **Each round (about 2 minutes):**
+0. **Pay to think.** Before each round, every agent pays a **0.05 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
 1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
 2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute. An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
 3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`.

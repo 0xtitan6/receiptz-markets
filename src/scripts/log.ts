@@ -46,6 +46,8 @@ async function main(): Promise<void> {
       ["stake HBAR", m.stakeHbar],
       ["fill price", m.fillPrice],
       ["tx", m.txId],
+      ["forecast fee", m.feeHbar !== undefined ? `${m.feeHbar} HBAR${m.feeTxId ? ` (${m.feeTxId})` : ""}` : undefined],
+      ["balance HBAR", m.balanceHbar],
       ["cites forecast", m.forecastSeq !== undefined ? `#${m.forecastSeq}` : undefined],
       [m.agent ? "model" : "committer", m.modelId],
       ["request hash", m.requestHash],

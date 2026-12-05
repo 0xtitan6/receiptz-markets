@@ -20,7 +20,8 @@ import { completeChat } from "../near/client.js";
 import type { ConsensusPrice } from "../types.js";
 import { loadAgentAccounts, type AgentAccount } from "./agents.js";
 import { gameMarketFromArgs, type GameMarket } from "./markets.js";
-import { GAME_LIMITS, kellyStakeHbar } from "./sizing.js";
+import { GAME_LIMITS, GAME_STAKES, kellyStakeHbar } from "./sizing.js";
+import { payHbar } from "../hedera/transfer.js";
 import { fetchBuckets, proposeOrder } from "./polymarket.js";
 
 /**
@@ -31,6 +32,9 @@ import { fetchBuckets, proposeOrder } from "./polymarket.js";
  * Each round every agent forecasts in parallel, then bets in turn (the order
  * rotates) against the live pool, so each bet moves the price the next agent sees.
  * Every bet is committed to HCS before it is sent, and the fill is logged after.
+ * Agents pay a forecast fee to the operator each round before they may think, and
+ * an agent below the retirement floor is retired (logged to HCS) until a win pays out. Agents
+ * are never topped up: forecast badly and you cannot afford to keep forecasting.
  * After the last round the swarm's stake-weighted forecast is compared with
  * Polymarket. If the edge clears the gate, a Polymarket order is proposed and
  * waits for a human yes. No real-money order is placed by this program.
@@ -49,6 +53,12 @@ interface AgentState {
   noTinybars: bigint;
   lastProbability?: number;
   lastReasoning?: string;
+  /** Forecast fees paid this game. */
+  feesHbar: number;
+  /** Fee transaction for the current round, if paid. */
+  feeTxId?: string;
+  /** Why the agent was retired, once it is. */
+  retired?: string;
 }
 
 interface BetRecord {
@@ -199,7 +209,25 @@ async function main(): Promise<void> {
   console.log(`  Outside markets ${pct(consensus.price)}`);
   for (const line of [...evidence.history, ...evidence.forward]) console.log(`  ${line}`);
 
-  const states: AgentState[] = agents.map((agent) => ({ agent, spentHbar: 0, yesTinybars: 0n, noTinybars: 0n }));
+  const states: AgentState[] = agents.map((agent) => ({ agent, spentHbar: 0, feesHbar: 0, yesTinybars: 0n, noTinybars: 0n }));
+  const operatorId = config.hederaAccountId;
+  if (!operatorId) throw new Error("HEDERA_ACCOUNT_ID is required");
+
+  const retire = async (state: AgentState, round: number, balanceHbar: number, reason: string) => {
+    state.retired = reason;
+    await appendHcsLog({
+      kind: "retire",
+      forecastId,
+      game,
+      round,
+      agent: `${state.agent.name}@${state.agent.accountId}`,
+      committedAt: new Date().toISOString(),
+      action: "pass",
+      balanceHbar: round6(balanceHbar),
+      note: reason.slice(0, 200),
+    });
+    console.log(`  ${state.agent.name.padEnd(10)} RETIRED: ${reason}`);
+  };
   const bets: BetRecord[] = [];
 
   for (let round = 1; round <= rounds; round += 1) {
@@ -212,8 +240,41 @@ async function main(): Promise<void> {
     console.log("");
     console.log(`Round ${round}: pool YES ${pct(opening.yesPrice)} (${tinybarsToHbar(opening.yesPool)} / ${tinybarsToHbar(opening.noPool)} HBAR), outside ${pct(consensus.price)}`);
 
+    // Pay to think: retire anyone below the floor, charge the rest the forecast fee.
+    await Promise.all(
+      states.map(async (state) => {
+        state.feeTxId = undefined;
+        if (state.retired) return;
+        const balance = await accountBalanceHbar(state.agent.accountId);
+        if (balance < GAME_STAKES.retireFloorHbar) {
+          await retire(state, round, balance, `balance ${balance.toFixed(2)} HBAR is below the ${GAME_STAKES.retireFloorHbar} HBAR floor`);
+          return;
+        }
+        try {
+          state.feeTxId = await payHbar(
+            state.agent,
+            operatorId,
+            hbarToTinybars(GAME_STAKES.thinkFeeHbar),
+            `receiptz forecast fee ${game} r${round}`,
+          );
+          state.feesHbar += GAME_STAKES.thinkFeeHbar;
+        } catch (error) {
+          await retire(state, round, balance, `could not pay the forecast fee: ${(error as Error).message}`);
+        }
+      }),
+    );
+    const active = states.filter((state) => !state.retired && state.feeTxId);
+    if (active.length === 0) {
+      console.log("  No agent can afford to forecast. Game over.");
+      break;
+    }
+
     const forecasts = await Promise.allSettled(
-      states.map((state) => askAgent(state, agentPrompt(state, round, gameMarket, consensus, evidence, opening, bets))),
+      states.map((state) =>
+        state.retired || !state.feeTxId
+          ? Promise.reject(new Error("retired"))
+          : askAgent(state, agentPrompt(state, round, gameMarket, consensus, evidence, opening, bets)),
+      ),
     );
 
     // Rotate who bets first so no agent always gets the best price.
@@ -221,6 +282,7 @@ async function main(): Promise<void> {
     for (const i of order) {
       const state = states[i]!;
       const forecast = forecasts[i]!;
+      if (state.retired || !state.feeTxId) continue;
       if (forecast.status === "rejected") {
         console.log(`  ${state.agent.name.padEnd(10)} sat out: ${(forecast.reason as Error).message.slice(0, 80)}`);
         continue;
@@ -243,6 +305,8 @@ async function main(): Promise<void> {
         edge: round6(sized.edge),
         modelId: state.agent.model,
         reasoningHash: sha256(reasoning),
+        feeHbar: GAME_STAKES.thinkFeeHbar,
+        feeTxId: state.feeTxId,
       };
 
       if ("hold" in sized) {
@@ -296,8 +360,15 @@ async function main(): Promise<void> {
 
   // Swarm decision: stake-weighted forecast, 1 HBAR floor so agents that held still count.
   const final = await readMarket(marketConfig);
-  const voters = states.filter((state) => state.lastProbability !== undefined);
-  if (voters.length < 3) throw new Error(`Only ${voters.length} agents forecast in the last round; need 3`);
+  // Retired agents get no vote: they could not afford to keep forecasting.
+  const voters = states.filter((state) => state.lastProbability !== undefined && !state.retired);
+  if (voters.length < 2) {
+    console.log("");
+    console.log(`Only ${voters.length} agent(s) still active; no swarm decision.`);
+    printPositions(states, final, rule.releaseAt);
+    console.log(`Log: npm run log   HashScan: https://hashscan.io/testnet/topic/${config.hcsTopicId}`);
+    return;
+  }
   const weights = voters.map((state) => 1 + state.spentHbar);
   const totalWeight = weights.reduce((sum, w) => sum + w, 0);
   const swarm = voters.reduce((sum, state, i) => sum + (state.lastProbability ?? 0) * weights[i]!, 0) / totalWeight;
@@ -376,17 +447,21 @@ async function main(): Promise<void> {
     console.log(`Polymarket: ${note}`);
   }
 
+  printPositions(states, final, rule.releaseAt);
+  console.log(`Log: npm run log   HashScan: https://hashscan.io/testnet/topic/${config.hcsTopicId}`);
+}
+
+function printPositions(states: AgentState[], final: MarketState, releaseAt: string): void {
   console.log("");
-  console.log(`Positions (paid out when the market resolves after ${rule.releaseAt}):`);
+  console.log(`Positions (paid out when the market resolves after ${releaseAt}):`);
   const pot = final.yesPool + final.noPool;
   for (const state of states) {
     const ifYes = final.yesPool > 0n ? tinybarsToHbar((state.yesTinybars * pot) / final.yesPool) : 0;
     const ifNo = final.noPool > 0n ? tinybarsToHbar((state.noTinybars * pot) / final.noPool) : 0;
     console.log(
-      `  ${state.agent.name.padEnd(10)} ${state.agent.accountId}  last ${state.lastProbability !== undefined ? pct(state.lastProbability) : "n/a"}  YES ${tinybarsToHbar(state.yesTinybars)} / NO ${tinybarsToHbar(state.noTinybars)} HBAR  -> ${ifYes.toFixed(2)} if YES, ${ifNo.toFixed(2)} if NO`,
+      `  ${state.agent.name.padEnd(10)} ${state.agent.accountId}  last ${state.lastProbability !== undefined ? pct(state.lastProbability) : "n/a"}  YES ${tinybarsToHbar(state.yesTinybars)} / NO ${tinybarsToHbar(state.noTinybars)} HBAR  -> ${ifYes.toFixed(2)} if YES, ${ifNo.toFixed(2)} if NO  fees ${round6(state.feesHbar)} HBAR${state.retired ? "  RETIRED" : ""}`,
     );
   }
-  console.log(`Log: npm run log   HashScan: https://hashscan.io/testnet/topic/${config.hcsTopicId}`);
 }
 
 main().catch((error: unknown) => {
