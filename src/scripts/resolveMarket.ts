@@ -1,0 +1,57 @@
+import { ContractFunctionParameters, ContractId } from "@hiero-ledger/sdk";
+import { loadConfig } from "../config.js";
+import { hederaClient } from "../hedera/client.js";
+import { callMarket, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
+
+/**
+ * Owner resolves the market after the close, then the operator redeems.
+ *
+ *   npm run resolve-market -- yes|no|void
+ *
+ * Resolve from the BLS first print only (see the rules string stored on chain).
+ */
+const OUTCOME_CODES = { yes: 1, no: 2, void: 3 } as const;
+
+async function main(): Promise<void> {
+  const arg = (process.argv[2] ?? "").toLowerCase();
+  if (!(arg in OUTCOME_CODES)) throw new Error("Usage: npm run resolve-market -- yes|no|void");
+  const code = OUTCOME_CODES[arg as keyof typeof OUTCOME_CODES];
+
+  const config = loadConfig();
+  if (!config.marketContractId || !config.marketId) throw new Error("MARKET_CONTRACT_ID and MARKET_ID are required");
+  const contractId = ContractId.fromString(config.marketContractId);
+  const marketId = Number(config.marketId);
+  const client = hederaClient(config);
+  try {
+    const before = await queryMarket(client, contractId, marketId);
+    if (before.outcome === "unresolved") {
+      const resolved = await callMarket(
+        client,
+        contractId,
+        "resolve",
+        new ContractFunctionParameters().addUint256(marketId).addUint8(code),
+      );
+      console.log(`Resolved (${resolved.transactionId})`);
+    }
+    const after = await queryMarket(client, contractId, marketId);
+    console.log(`Outcome ${after.outcome}`);
+    try {
+      const redeemed = await callMarket(
+        client,
+        contractId,
+        "redeem",
+        new ContractFunctionParameters().addUint256(marketId),
+      );
+      console.log(`Redeemed ${tinybarsToHbar(redeemed.uint256Result)} HBAR (${redeemed.transactionId})`);
+    } catch (error) {
+      console.log(`Nothing redeemed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  } finally {
+    client.close();
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

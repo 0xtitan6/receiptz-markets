@@ -1,6 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
 import { TopicCreateTransaction } from "@hiero-ledger/sdk";
-import { envPath, loadConfig } from "../config.js";
+import { loadConfig, writeEnvValue } from "../config.js";
 import { hederaClient, operatorKey } from "../hedera/client.js";
 
 /**
@@ -32,12 +31,7 @@ async function main(): Promise<void> {
       throw new Error(`Topic create status ${status}`);
     }
     const topicId = receipt.topicId.toString();
-    const path = envPath();
-    const current = readFileSync(path, "utf8");
-    const next = /^HCS_TOPIC_ID=.*$/m.test(current)
-      ? current.replace(/^HCS_TOPIC_ID=.*$/m, `HCS_TOPIC_ID=${topicId}`)
-      : `${current.trimEnd()}\nHCS_TOPIC_ID=${topicId}\n`;
-    writeFileSync(path, next.endsWith("\n") ? next : `${next}\n`);
+    writeEnvValue("HCS_TOPIC_ID", topicId);
     console.log(`Created topic ${topicId}`);
     console.log("Wrote HCS_TOPIC_ID into .env");
   } finally {

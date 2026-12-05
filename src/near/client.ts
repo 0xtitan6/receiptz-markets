@@ -140,7 +140,8 @@ export async function completeChat(input: {
     model: input.model,
     messages: input.messages,
     stream: false,
-    max_tokens: 800,
+    // Reasoning models (gpt-5-nano) spend ~1,600 tokens before answering; 800 came back empty.
+    max_tokens: 4000,
   };
   const headers: Record<string, string> = {
     Authorization: `Bearer ${config.nearAiApiKey}`,

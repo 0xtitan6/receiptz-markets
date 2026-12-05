@@ -8,6 +8,32 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 ---
 
+## Status (Dec 2026)
+
+| Piece | State |
+|---|---|
+| Resolution parser, prior (BLS base rate + Kalshi/Polymarket benchmark), Cleveland Fed nowcast | **Ships.** One contract: Kalshi `KXCPI-26NOV-T-0.2` (November 2026 CPI, release Dec 10, 2026) |
+| 4-lab jury on NEAR AI Incognito, capped log-odds, median; needs 3 of 4 votes | **Ships** |
+| Attested committer (`z-ai/glm-5.3-flash`, TEE); run fails if it drifts > 0.01 from the jury | **Ships** |
+| Trade gate, 48h–2h window, quarter-Kelly sizing on the fill price | **Ships** |
+| HCS log: `forecast` message, then the trade, then a `trade` (or `pass`) message citing the forecast's sequence number | **Ships** |
+| Trade venue: `ParimutuelMarket` (Solidity, Hedera EVM testnet, HBAR) | **Ships.** See [Trade venue](#trade-venue) |
+| `npm run log` (reads the topic back from the mirror node) | **Ships** |
+| Post-release Brier score | Function ships; not yet written to HCS |
+| Closing line value, HCS-14 agent identity, labor-market contracts, Hedera Agent Kit | **Planned** |
+
+### Live on Hedera testnet
+
+| | |
+|---|---|
+| Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599), market 1 |
+| HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
+| First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
+
+The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`.
+
+---
+
 ## What it does
 
 Receiptz forecasts prediction markets that resolve on scheduled US economic releases: the jobs report, the unemployment rate, CPI and weekly jobless claims. Before each release the agent:
@@ -16,8 +42,8 @@ Receiptz forecasts prediction markets that resolve on scheduled US economic rele
 2. **Computes a statistical prior** that blends the market price with the historical base rate from BLS/DOL data.
 3. **Convenes a jury** of models from different labs, each of which adjusts that prior by a capped amount.
 4. **Commits the forecast** to Hedera Consensus Service (HCS), timestamped before the release.
-5. **Trades on Hedera** only if the edge clears a gate that accounts for fees, slippage and jury disagreement.
-6. **Scores itself** after the release (Brier score, closing line value) and logs the result to HCS too.
+5. **Trades on Hedera** (a buy on our parimutuel market on Hedera EVM) only if the edge clears a gate that accounts for fees, slippage and jury disagreement. The forecast reaches consensus on HCS *before* the trade is sent.
+6. **Scores itself** after the release (Brier score now; closing line value is planned).
 
 Every decision is logged on HCS, **including the decision not to trade.**
 
@@ -76,7 +102,7 @@ Every decision is logged on HCS, **including the decision not to trade.**
 
 The prior blends the market price with the historical base rate. Research (the AIA Forecaster paper) found that a market price adjusted by a model beats either one alone.
 
-**Base rates** come from the BLS API. They weight recent history toward the last ~2 years and exclude March–December 2020. For context: over the last 10 years, 77% of months saw the unemployment rate move by −0.1, 0.0 or +0.1 points, and a rise of +0.3 or more never happened.
+**Base rates** come from the BLS API. They weight recent history with a 24-month half-life and exclude March–December 2020. For context (from our pre-build research report, not recomputed in this repo): over the last 10 years, 77% of months saw the unemployment rate move by −0.1, 0.0 or +0.1 points, and a rise of +0.3 or more never happened.
 
 **Leading indicators:** weekly jobless claims (all labor releases) and the Cleveland Fed inflation nowcast (CPI only). Indeed postings data is deliberately excluded because its correlation flips sign.
 
@@ -99,8 +125,8 @@ edge > price × fee + expected slippage + safety margin + k × jury disagreement
 
 ### 4. Sizing
 
-- **Quarter Kelly**, sized on the actual fill price (not the quoted price)
-- **2% hard cap** per trade
+- **Quarter Kelly**, sized on the parimutuel fill price after the stake's own price impact (not the quoted price)
+- **2% hard cap** per trade, on a 100 HBAR testnet bankroll (so at most 2 HBAR per trade); stakes under 0.1 HBAR become a pass
 
 ### 5. Timing
 
@@ -113,7 +139,7 @@ A "no trade, edge below gate" decision is logged to HCS just like a trade. **Exp
 
 ### Backtesting
 
-Only the **statistical prior** is backtested. LLM forecasts can't be fairly backtested on past events because the models already know the outcomes.
+Only the **statistical prior** is backtested. LLM forecasts can't be fairly backtested on past events because the models already know the outcomes. The backtest numbers in this README come from our pre-build research report; the backtest itself is not yet in this repo.
 
 ---
 
@@ -130,14 +156,28 @@ Only the **statistical prior** is backtested. LLM forecasts can't be fairly back
 
 ## Hedera integration
 
-- **SDK:** `@hashgraph/hedera-agent-kit` v4 plus `@hiero-ledger/sdk`. The old `hedera-agent-kit` npm package is deprecated.
-- **HCS logging:** about $0.00025 per message, 1,024 bytes per chunk, so jury reasoning is hashed, not inlined. We write HCS logs ourselves and check the receipt before acting. (The Agent Kit's audit-trail hook only logs to the console if a write fails.) Logs are read back through the mirror node; messages come back base64-encoded.
-- **Agent identity:** HCS-14.
-- **Trade venue:** *TBD.* Either [Mimir](https://github.com/enliven17/mimir-ethglobal) (a live prediction market on Hedera testnet with a bring-your-own-agent API) or our own minimal parimutuel market in Solidity on Hedera EVM.
+- **SDK:** `@hiero-ledger/sdk` (testnet). The Hedera Agent Kit is not used yet.
+- **HCS logging:** about $0.00025 per message, 1,024 bytes per chunk, so jury reasoning is hashed, not inlined. Each write waits for the receipt and the consensus record before the agent acts. Logs are read back through the mirror node (`npm run log`); messages come back base64-encoded.
+- **Commit, then trade.** Each run writes:
+  1. a `forecast` message (probability, committer hashes and signature, benchmark and venue prices, edge, gate, planned side and stake), and waits for its sequence number;
+  2. the buy on the parimutuel, if the gate and window allow it;
+  3. a `trade` message with the Hedera transaction id and `forecastSeq`, or a `pass` message with the reason and `forecastSeq`.
+- **Agent identity:** HCS-14 is planned, not built.
 
-> ⚠️ **Testnet USDC:** two different testnet tokens are both called "USDC": `0.0.429274` (Circle) and `0.0.5449` (used by SaucerSwap). Make sure you use the right one for the venue.
+### Trade venue
 
-Kalshi and Polymarket are used **only as price data**: the consensus benchmark and the closing line for scoring. No trades happen there.
+[`solidity/src/ParimutuelMarket.sol`](solidity/src/ParimutuelMarket.sol), deployed to Hedera EVM testnet (chain 296) and settled in HBAR:
+
+- `createMarket(question, rules, closeTime)` (owner). `rules` stores Kalshi's primary and secondary terms for the contract plus a first-print clause. Close is 8:29 am ET, one minute before the release, like Kalshi.
+- `buy(marketId, yes)` (payable) adds HBAR to the YES or NO pool. Implied YES price = `yesPool / (yesPool + noPool)`.
+- `resolve(marketId, outcome)` (owner, after close). An empty winning pool resolves as Void (refund).
+- `redeem(marketId)` pays winners pro rata from the whole pot.
+
+`npm run deploy-market` deploys it, creates the market and seeds both pools from the operator account with an opening price (default 0.5, an uninformed line; `--seed-price` to change). **The seed liquidity is the operator's own testnet HBAR**, so the agent is trading against a pool we opened. The gate compares the committed forecast with the pool price, not with Kalshi.
+
+HBAR avoids the two testnet tokens that are both called "USDC" (`0.0.429274` Circle, `0.0.5449` SaucerSwap).
+
+Kalshi and Polymarket are used **only as price data**: the benchmark that feeds the prior, and later the closing line. No trades happen there.
 
 ---
 
@@ -146,19 +186,18 @@ Kalshi and Polymarket are used **only as price data**: the consensus benchmark a
 - **First print only.** Later revisions are ignored, matching Kalshi's contract terms.
 - At release, the official number is captured and its hash is written to HCS.
 - `www.bls.gov` blocks automated clients. `api.bls.gov` serves the data but may lag.
-- Each forecast is scored with the **Brier score** and **closing line value**, and the scores are logged to HCS.
+- Each forecast will be scored with the **Brier score** (implemented) and **closing line value** (planned), with scores logged to HCS (planned).
 
 ---
 
 ## Setup
 
-> 🚧 Setup instructions will be finalized as the code lands.
-
 ### Prerequisites
 
-- Node.js (LTS)
-- A Hedera testnet account from [portal.hedera.com](https://portal.hedera.com) (the 10-HBAR faucet isn't enough)
-- A NEAR AI Cloud API key (account and billing endpoints are migrating in early December, so set this up early)
+- Node.js 20+
+- [Foundry](https://book.getfoundry.sh) (`forge`) for the contract
+- A Hedera testnet account from [portal.hedera.com](https://portal.hedera.com) (the 10-HBAR faucet isn't enough: deploy + seed + one trade needs ~20 HBAR)
+- A NEAR AI Cloud API key
 - A BLS API key
 
 ### Environment
@@ -167,17 +206,31 @@ Kalshi and Polymarket are used **only as price data**: the consensus benchmark a
 cp .env.example .env
 # HEDERA_ACCOUNT_ID=
 # HEDERA_PRIVATE_KEY=
-# HCS_TOPIC_ID=
 # NEAR_AI_API_KEY=
 # BLS_API_KEY=
+# HCS_TOPIC_ID=        written by npm run create-topic
+# MARKET_CONTRACT_ID=  written by npm run deploy-market
+# MARKET_ID=           written by npm run deploy-market
 ```
 
 ### Run
 
 ```bash
 npm install
-npm run start
+forge install foundry-rs/forge-std --no-git   # contract tests only
+npm run test:contracts      # Foundry tests for ParimutuelMarket
+npm start                   # offline confirm sheet, no network
+npm run create-topic        # once
+npm run deploy-market       # once: deploy, create market, seed pools
+npm run verify-market       # verify the source on HashScan
+npm run forecast            # one pre-release pass
+npm run log                 # read the HCS log back from the mirror node
+npm run resolve-market -- yes|no|void   # after the BLS first print
 ```
+
+### `--demo`
+
+`npm run forecast:demo` (or `npm run forecast -- --demo`) **bypasses the 48-hour trade window for one trade**, so the full forecast → trade → log path can be shown before the window opens on Tue Dec 8, 8:30 am ET. It still needs the edge to clear the gate. Every HCS message from a demo run carries `"demo": true`, and the bypass is refused once the topic holds a demo trade. It never trades inside 2 hours of the release.
 
 ---
 

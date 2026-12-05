@@ -7,6 +7,8 @@ export interface HcsReceipt {
   transactionId: string;
   /** Consensus timestamp from the transaction record. Do not act on a log until this exists. */
   consensusTimestamp: string;
+  /** Position of this message in the topic. Later messages cite it. */
+  sequenceNumber: number;
 }
 
 const CHUNK_BYTES = 1024;
@@ -40,9 +42,11 @@ export async function appendHcsLog(message: HcsLogMessage): Promise<HcsReceipt> 
     if (status !== "SUCCESS") throw new Error(`HCS submit status ${status}`);
     const record = await response.getRecord(client);
     const transactionId = response.transactionId.toString();
+    if (!receipt.topicSequenceNumber) throw new Error("HCS receipt had no sequence number");
     return {
       transactionId,
       consensusTimestamp: record.consensusTimestamp.toString(),
+      sequenceNumber: Number(receipt.topicSequenceNumber.toString()),
     };
   } finally {
     client.close();

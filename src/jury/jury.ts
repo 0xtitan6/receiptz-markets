@@ -22,6 +22,9 @@ export const JURY_MODELS = [
   "x-ai/grok-4.7",
 ] as const;
 
+/** A run fails unless at least this many jurors return a usable vote. */
+export const MIN_JURY_VOTES = 3;
+
 function juryPrompt(request: JuryRequest): string {
   const nowcast =
     request.indicators.cpiNowcast === undefined
@@ -44,28 +47,51 @@ function juryPrompt(request: JuryRequest): string {
  * Ask each lab for a capped log-odds adjustment to the prior.
  * The prompt states the base rate as a fact. It does not say "reason like a Bayesian".
  * Every time the cap binds, the vote records `capped: true`.
+ * Each juror gets one retry. One juror may still fail (network, bad JSON). Fewer than MIN_JURY_VOTES votes fails the run.
  */
 export async function collectVotes(request: JuryRequest): Promise<JuryVote[]> {
   const messages = [{ role: "user" as const, content: juryPrompt(request) }];
-  const chats = await Promise.all(
-    JURY_MODELS.map((model) => completeChat({ model, messages, attested: false })),
+  const settled = await Promise.allSettled(
+    JURY_MODELS.map(async (model) => {
+      try {
+        return toVote(await completeChat({ model, messages, attested: false }));
+      } catch (first) {
+        // One retry: slow responses and empty completions are usually transient.
+        console.warn(`  juror ${model} retrying: ${first instanceof Error ? first.message : String(first)}`);
+        return toVote(await completeChat({ model, messages, attested: false }));
+      }
+    }),
   );
-  return chats.map((chat) => {
-    const parsed = parseJsonObject(chat.content);
-    const requested = Number(parsed.delta_log_odds);
-    if (!Number.isFinite(requested)) {
-      throw new Error(`${chat.model}: delta_log_odds was not a number`);
+  const votes: JuryVote[] = [];
+  settled.forEach((result, index) => {
+    if (result.status === "fulfilled") {
+      votes.push(result.value);
+    } else {
+      const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+      console.warn(`  juror ${JURY_MODELS[index]} failed: ${reason}`);
     }
-    const applied = capLogOddsDelta(requested);
-    const reasoning = typeof parsed.reasoning === "string" ? parsed.reasoning : "";
-    return {
-      model: chat.model,
-      requestedDeltaLogOdds: requested,
-      appliedDeltaLogOdds: applied.delta,
-      capped: applied.capped,
-      reasoningHash: sha256(reasoning),
-    };
   });
+  if (votes.length < MIN_JURY_VOTES) {
+    throw new Error(`Only ${votes.length} of ${JURY_MODELS.length} jurors answered; need ${MIN_JURY_VOTES}`);
+  }
+  return votes;
+}
+
+function toVote(chat: { model: string; content: string }): JuryVote {
+  const parsed = parseJsonObject(chat.content);
+  const requested = Number(parsed.delta_log_odds);
+  if (!Number.isFinite(requested)) {
+    throw new Error(`${chat.model}: delta_log_odds was not a number`);
+  }
+  const applied = capLogOddsDelta(requested);
+  const reasoning = typeof parsed.reasoning === "string" ? parsed.reasoning : "";
+  return {
+    model: chat.model,
+    requestedDeltaLogOdds: requested,
+    appliedDeltaLogOdds: applied.delta,
+    capped: applied.capped,
+    reasoningHash: sha256(reasoning),
+  };
 }
 
 export function median(values: number[]): number {

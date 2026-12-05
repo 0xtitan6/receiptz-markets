@@ -2,3 +2,7 @@ node_modules
 dist
 .env
 *.log
+solidity/out
+solidity/cache
+solidity/lib
+broadcast

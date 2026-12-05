@@ -10,7 +10,13 @@
   "scripts": {
     "start": "tsx src/index.ts",
     "forecast": "tsx src/forecast.ts",
+    "forecast:demo": "tsx src/forecast.ts --demo",
     "create-topic": "tsx src/scripts/createTopic.ts",
+    "deploy-market": "forge build && tsx src/scripts/deployMarket.ts",
+    "verify-market": "tsx src/scripts/verifyMarket.ts",
+    "resolve-market": "tsx src/scripts/resolveMarket.ts",
+    "log": "tsx src/scripts/log.ts",
+    "test:contracts": "forge test",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -1,19 +1,196 @@
-import { NotImplemented } from "../errors.js";
-import type { TradeDecision, TradeVenue } from "../types.js";
+import {
+  ContractCallQuery,
+  ContractExecuteTransaction,
+  ContractFunctionParameters,
+  ContractId,
+  Hbar,
+  type Client,
+} from "@hiero-ledger/sdk";
+import { loadConfig, type Config } from "../config.js";
+import type { TradeVenue } from "../types.js";
+import { hederaClient } from "./client.js";
 
 /**
- * Where the order actually goes is still open:
- *   - Mimir (Hedera testnet prediction market, bring-your-own-agent API), or
- *   - a minimal parimutuel written in Solidity on Hedera EVM.
+ * The trade venue is our own ParimutuelMarket (solidity/src) on Hedera EVM testnet,
+ * settled in HBAR. HBAR avoids the two testnet tokens that are both called "USDC"
+ * (0.0.429274 Circle, 0.0.5449 SaucerSwap).
  *
- * Testnet USDC is ambiguous: 0.0.429274 (Circle) and 0.0.5449 (SaucerSwap).
- * Pick the token the venue settles, and do not mix them.
+ * Inside the EVM every amount is in tinybars (1 HBAR = 1e8 tinybars).
  */
-export async function executeTrade(
-  venue: TradeVenue,
-  decision: TradeDecision,
-): Promise<{ venueOrderId: string }> {
-  void venue;
-  void decision;
-  throw new NotImplemented("hedera/trade");
+export const TINYBARS_PER_HBAR = 100_000_000n;
+
+export type Outcome = "unresolved" | "yes" | "no" | "void";
+const OUTCOMES: Outcome[] = ["unresolved", "yes", "no", "void"];
+
+export interface MarketState {
+  contractId: string;
+  marketId: number;
+  closeTime: Date;
+  outcome: Outcome;
+  yesPool: bigint;
+  noPool: bigint;
+  /** yesPool / (yesPool + noPool). 0.5 when both pools are empty. */
+  yesPrice: number;
 }
+
+export interface TradeOrder {
+  side: "yes" | "no";
+  stakeTinybars: bigint;
+}
+
+export interface TradeFill {
+  venue: TradeVenue;
+  contractId: string;
+  marketId: number;
+  transactionId: string;
+  consensusTimestamp: string;
+  side: "yes" | "no";
+  stakeTinybars: bigint;
+  /** Pool share of the bought side after the trade: what one unit of stake is priced at. */
+  fillPrice: number;
+  yesPriceAfter: number;
+}
+
+export function hbarToTinybars(hbar: number): bigint {
+  return BigInt(Math.round(hbar * Number(TINYBARS_PER_HBAR)));
+}
+
+export function tinybarsToHbar(tinybars: bigint): number {
+  return Number(tinybars) / Number(TINYBARS_PER_HBAR);
+}
+
+/** Implied YES price for a pair of pools. */
+export function poolPrice(yesPool: bigint, noPool: bigint): number {
+  const pot = yesPool + noPool;
+  if (pot === 0n) return 0.5;
+  return Number((yesPool * 1_000_000n) / pot) / 1_000_000;
+}
+
+/**
+ * Price a parimutuel stake actually pays: the bought side's share of the pot
+ * after the stake is added. Final odds still move with later buys.
+ */
+export function parimutuelFillPrice(
+  yesPool: bigint,
+  noPool: bigint,
+  side: "yes" | "no",
+  stake: bigint,
+): number {
+  const yes = side === "yes" ? yesPool + stake : yesPool;
+  const no = side === "no" ? noPool + stake : noPool;
+  const price = poolPrice(yes, no);
+  return side === "yes" ? price : 1 - price;
+}
+
+function marketIds(config: Config): { contractId: ContractId; marketId: number } {
+  if (!config.marketContractId || !config.marketId) {
+    throw new Error("MARKET_CONTRACT_ID and MARKET_ID are empty. Run npm run deploy-market first.");
+  }
+  const marketId = Number(config.marketId);
+  if (!Number.isInteger(marketId) || marketId <= 0) throw new Error(`MARKET_ID ${config.marketId} is not valid`);
+  return { contractId: ContractId.fromString(config.marketContractId), marketId };
+}
+
+function big(value: { toString(): string }): bigint {
+  return BigInt(value.toString());
+}
+
+async function queryMarket(client: Client, contractId: ContractId, marketId: number): Promise<MarketState> {
+  const result = await new ContractCallQuery()
+    .setContractId(contractId)
+    .setGas(120_000)
+    .setFunction("getMarket", new ContractFunctionParameters().addUint256(marketId))
+    .execute(client);
+  // getMarket returns (question, rules, closeTime, outcome, yesPool, noPool, yesPrice).
+  const outcome = OUTCOMES[result.getUint8(3)];
+  if (!outcome) throw new Error(`Unknown market outcome ${result.getUint8(3)}`);
+  const yesPool = big(result.getUint256(4));
+  const noPool = big(result.getUint256(5));
+  return {
+    contractId: contractId.toString(),
+    marketId,
+    closeTime: new Date(Number(big(result.getUint64(2))) * 1000),
+    outcome,
+    yesPool,
+    noPool,
+    yesPrice: poolPrice(yesPool, noPool),
+  };
+}
+
+export async function readMarket(config: Config = loadConfig()): Promise<MarketState> {
+  const { contractId, marketId } = marketIds(config);
+  const client = hederaClient(config);
+  try {
+    return await queryMarket(client, contractId, marketId);
+  } finally {
+    client.close();
+  }
+}
+
+/**
+ * Buy one side of the parimutuel with HBAR from the operator account.
+ * Waits for the receipt and the record. Throws unless the status is SUCCESS.
+ */
+export async function executeTrade(venue: TradeVenue, order: TradeOrder): Promise<TradeFill> {
+  if (venue !== "parimutuel") throw new Error(`Trade venue ${venue} is not supported`);
+  if (order.stakeTinybars <= 0n) throw new Error("Stake must be positive");
+  const config = loadConfig();
+  const { contractId, marketId } = marketIds(config);
+  const client = hederaClient(config);
+  try {
+    const before = await queryMarket(client, contractId, marketId);
+    if (before.outcome !== "unresolved") throw new Error(`Market ${marketId} is already ${before.outcome}`);
+    if (before.closeTime.getTime() <= Date.now()) throw new Error(`Market ${marketId} is closed`);
+
+    const response = await new ContractExecuteTransaction()
+      .setContractId(contractId)
+      .setGas(150_000)
+      .setPayableAmount(Hbar.fromTinybars(order.stakeTinybars.toString()))
+      .setFunction(
+        "buy",
+        new ContractFunctionParameters().addUint256(marketId).addBool(order.side === "yes"),
+      )
+      .execute(client);
+    const receipt = await response.getReceipt(client);
+    const status = receipt.status.toString();
+    if (status !== "SUCCESS") throw new Error(`buy status ${status}`);
+    const record = await response.getRecord(client);
+    const after = await queryMarket(client, contractId, marketId);
+
+    return {
+      venue,
+      contractId: contractId.toString(),
+      marketId,
+      transactionId: response.transactionId.toString(),
+      consensusTimestamp: record.consensusTimestamp.toString(),
+      side: order.side,
+      stakeTinybars: order.stakeTinybars,
+      fillPrice: parimutuelFillPrice(before.yesPool, before.noPool, order.side, order.stakeTinybars),
+      yesPriceAfter: after.yesPrice,
+    };
+  } finally {
+    client.close();
+  }
+}
+
+/** Owner-only. Used by the market scripts, not by the agent. */
+export async function callMarket(
+  client: Client,
+  contractId: ContractId,
+  fn: string,
+  params: ContractFunctionParameters,
+  payableTinybars?: bigint,
+): Promise<{ transactionId: string; uint256Result: bigint }> {
+  let tx = new ContractExecuteTransaction().setContractId(contractId).setGas(1_500_000).setFunction(fn, params);
+  if (payableTinybars !== undefined) tx = tx.setPayableAmount(Hbar.fromTinybars(payableTinybars.toString()));
+  const response = await tx.execute(client);
+  const receipt = await response.getReceipt(client);
+  const status = receipt.status.toString();
+  if (status !== "SUCCESS") throw new Error(`${fn} status ${status}`);
+  const record = await response.getRecord(client);
+  const result = record.contractFunctionResult;
+  const uint256Result = result && result.bytes.length >= 32 ? big(result.getUint256(0)) : 0n;
+  return { transactionId: response.transactionId.toString(), uint256Result };
+}
+
+export { queryMarket };

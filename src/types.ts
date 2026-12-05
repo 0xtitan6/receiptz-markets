@@ -164,6 +164,22 @@ export interface HcsLogMessage {
   note?: string;
   /** TEE or gateway signature. Omitted when it does not fit in one HCS chunk. */
   signature?: string;
+  /** Benchmark price from Kalshi and Polymarket (price data only). */
+  marketPrice?: number;
+  /** Implied YES price on the trade venue when the decision was made. */
+  venuePrice?: number;
+  side?: "yes" | "no";
+  /** Stake in HBAR. On a forecast message this is the planned stake. */
+  stakeHbar?: number;
+  fillPrice?: number;
+  /** Sequence number of the forecast message a trade or pass belongs to. */
+  forecastSeq?: number;
+  /** Hedera transaction id of the trade. */
+  txId?: string;
+  /** Contract id and market id on the trade venue, "0.0.x#n". */
+  market?: string;
+  /** True when the run bypassed the trade window with --demo. */
+  demo?: boolean;
 }
 
 export interface Score {

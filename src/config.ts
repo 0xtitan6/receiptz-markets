@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,6 +8,10 @@ export interface Config {
   hcsTopicId: string;
   nearAiApiKey: string;
   blsApiKey: string;
+  /** Hedera contract id (0.0.x) of the deployed ParimutuelMarket. Written by npm run deploy-market. */
+  marketContractId: string;
+  /** Market id inside that contract. Written by npm run deploy-market. */
+  marketId: string;
   /** Current NEAR AI Cloud base. api.near.ai is retired. */
   nearAiBaseUrl: string;
   /** Attested model that writes the forecast HCS commits. Non-streaming only. */
@@ -60,6 +64,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     hcsTopicId: readEnv(env, "HCS_TOPIC_ID"),
     nearAiApiKey: readEnv(env, "NEAR_AI_API_KEY"),
     blsApiKey: readEnv(env, "BLS_API_KEY"),
+    marketContractId: readEnv(env, "MARKET_CONTRACT_ID"),
+    marketId: readEnv(env, "MARKET_ID"),
     nearAiBaseUrl: "https://cloud-api.near.ai/v1",
     committerModel: "z-ai/glm-5.3-flash",
   };
@@ -72,6 +78,8 @@ export function missingConfig(config: Config): string[] {
     ["hcsTopicId", "HCS_TOPIC_ID"],
     ["nearAiApiKey", "NEAR_AI_API_KEY"],
     ["blsApiKey", "BLS_API_KEY"],
+    ["marketContractId", "MARKET_CONTRACT_ID"],
+    ["marketId", "MARKET_ID"],
   ];
   return required.filter(([key]) => config[key] === "").map(([, name]) => name);
 }
@@ -79,4 +87,16 @@ export function missingConfig(config: Config): string[] {
 export function redact(text: string, secret: string): string {
   if (!secret) return text;
   return text.split(secret).join("[redacted]");
+}
+
+/** Set NAME=value in the repo-root .env, creating the line or the file if needed. */
+export function writeEnvValue(name: string, value: string): void {
+  const path = envPath();
+  const current = existsSync(path) ? readFileSync(path, "utf8") : "";
+  const pattern = new RegExp(`^${name}=.*$`, "m");
+  const next = pattern.test(current)
+    ? current.replace(pattern, `${name}=${value}`)
+    : `${current.trimEnd()}${current.trim() ? "\n" : ""}${name}=${value}\n`;
+  writeFileSync(path, next.endsWith("\n") ? next : `${next}\n`);
+  process.env[name] = value;
 }

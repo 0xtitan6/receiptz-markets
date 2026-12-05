@@ -1,5 +1,7 @@
 import {
+  BANKROLL_HBAR,
   MARKET_WEIGHT,
+  MIN_STAKE_HBAR,
   NOVEMBER_2026_CPI,
   RUN_GATE,
 } from "./contracts/november2026Cpi.js";
@@ -28,6 +30,8 @@ function main(): void {
     ["HCS_TOPIC_ID", config.hcsTopicId !== ""],
     ["NEAR_AI_API_KEY", config.nearAiApiKey !== ""],
     ["BLS_API_KEY", config.blsApiKey !== ""],
+    ["MARKET_CONTRACT_ID", config.marketContractId !== ""],
+    ["MARKET_ID", config.marketId !== ""],
   ];
 
   console.log("Receiptz Markets — confirm before the live run");
@@ -36,21 +40,24 @@ function main(): void {
   console.log(`  ${NOVEMBER_2026_CPI.kalshiTicker}`);
   console.log(`  ${NOVEMBER_2026_CPI.question}`);
   console.log(`  Release ${NOVEMBER_2026_CPI.releaseAt} (BLS, 8:30am ET)`);
-  console.log("  YES when one-decimal seasonally adjusted CPI-U MoM is above -0.1");
+  console.log(`  YES when one-decimal seasonally adjusted CPI-U MoM is above ${NOVEMBER_2026_CPI.threshold}`);
   console.log(`  History ${NOVEMBER_2026_CPI.blsSeriesId}, rounded to one decimal`);
   console.log("");
   console.log("Choices used by this run");
   console.log(`  Market weight ${MARKET_WEIGHT.toFixed(2)} on the price, the rest on the base rate`);
   console.log(`  Base-rate half-life ${BASE_RATE_HALF_LIFE_MONTHS} months, March–December 2020 dropped`);
   console.log("  Blend in log-odds");
-  console.log("  Price is the equal average of the Kalshi midpoint and the Polymarket buckets at 0.0% or higher");
+  console.log("  Benchmark is the equal average of the Kalshi midpoint and the Polymarket buckets at -0.1% or higher");
+  console.log("  Trade venue: our ParimutuelMarket on Hedera testnet, in HBAR. The gate uses its pool price");
   console.log(`  Jury: ${JURY_MODELS.join(", ")}`);
   console.log(`  Committer: ${COMMITTER_MODEL}, stream false`);
   console.log(
     `  Gate: fee ${(RUN_GATE.feeRate * 100).toFixed(0)}%, slippage ${points(RUN_GATE.slippage)}, margin ${points(RUN_GATE.safetyMargin)}, k=${RUN_GATE.k}`,
   );
   console.log(`  README example gate is still ${points(gate)}`);
-  console.log("  No order is sent. A pass is written to HCS even when the edge clears the gate.");
+  console.log(`  Sizing: quarter Kelly on a ${BANKROLL_HBAR} HBAR bankroll, capped at 2%, minimum ${MIN_STAKE_HBAR} HBAR`);
+  console.log("  Order: forecast message to HCS, then the buy, then a trade message citing the forecast");
+  console.log("  --demo bypasses the trade window for one trade, and marks every message demo: true");
   const release = new Date(NOVEMBER_2026_CPI.releaseAt);
   const opens = new Date(release.getTime() - 48 * 60 * 60 * 1000);
   const opensAt = opens.toLocaleString("en-US", {
@@ -66,7 +73,10 @@ function main(): void {
   }
   console.log("");
   if (missing.includes("HCS_TOPIC_ID")) {
-    console.log("Next: npm run create-topic");
+    console.log("Next: npm run create-topic, then npm run deploy-market");
+    console.log("Then, after you confirm this sheet: npm run forecast");
+  } else if (missing.includes("MARKET_CONTRACT_ID") || missing.includes("MARKET_ID")) {
+    console.log("Next: npm run deploy-market");
     console.log("Then, after you confirm this sheet: npm run forecast");
   } else if (missing.length > 0) {
     console.log(`Still missing ${missing.join(", ")}`);

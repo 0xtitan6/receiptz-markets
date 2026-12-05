@@ -1,4 +1,4 @@
-import { AccountId, Client, PrivateKey } from "@hiero-ledger/sdk";
+import { AccountId, Client, Hbar, PrivateKey } from "@hiero-ledger/sdk";
 import { loadConfig, type Config } from "../config.js";
 
 export function operatorKey(raw: string): PrivateKey {
@@ -15,5 +15,8 @@ export function hederaClient(config: Config = loadConfig()): Client {
   }
   const client = Client.forTestnet();
   client.setOperator(AccountId.fromString(config.hederaAccountId), operatorKey(config.hederaPrivateKey));
+  // Testnet caps. The SDK defaults are too low for contract create and execute.
+  client.setDefaultMaxTransactionFee(new Hbar(20));
+  client.setDefaultMaxQueryPayment(new Hbar(2));
   return client;
 }
