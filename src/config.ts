@@ -1,4 +1,4 @@
-import { readFileSync, existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -89,14 +89,34 @@ export function redact(text: string, secret: string): string {
   return text.split(secret).join("[redacted]");
 }
 
-/** Set NAME=value in the repo-root .env, creating the line or the file if needed. */
+/** Every secret currently in the environment: API keys and all private keys (operator, agents, past seasons). */
+function secretValues(): string[] {
+  return Object.entries(process.env)
+    .filter(([name, value]) => value && value.length >= 8 && /(_KEY|_PRIVATE_KEY|API_KEY|TOKEN|SECRET)$/.test(name))
+    .map(([, value]) => value!.trim());
+}
+
+/** Remove every known secret from text before it is printed or thrown. */
+export function redactSecrets(text: string): string {
+  return secretValues().reduce((out, secret) => redact(out, secret), text);
+}
+
+/** Message for a top-level error, with secrets removed. */
+export function errorText(error: unknown): string {
+  return redactSecrets(error instanceof Error ? error.message : String(error));
+}
+
+/** Set NAME=value in the repo-root .env, creating the line or the file if needed. The file is kept owner-only (0600). */
 export function writeEnvValue(name: string, value: string): void {
+  if (!/^[A-Z][A-Z0-9_]*$/.test(name)) throw new Error(`Invalid .env variable name: ${name}`);
+  if (/[\r\n]/.test(value)) throw new Error(`Value for ${name} must be one line`);
   const path = envPath();
   const current = existsSync(path) ? readFileSync(path, "utf8") : "";
   const pattern = new RegExp(`^${name}=.*$`, "m");
   const next = pattern.test(current)
-    ? current.replace(pattern, `${name}=${value}`)
+    ? current.replace(pattern, () => `${name}=${value}`)
     : `${current.trimEnd()}${current.trim() ? "\n" : ""}${name}=${value}\n`;
-  writeFileSync(path, next.endsWith("\n") ? next : `${next}\n`);
+  writeFileSync(path, next.endsWith("\n") ? next : `${next}\n`, { mode: 0o600 });
+  chmodSync(path, 0o600);
   process.env[name] = value;
 }

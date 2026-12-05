@@ -1,4 +1,4 @@
-import { loadConfig } from "../config.js";
+import { errorText, loadConfig } from "../config.js";
 import { readTopic } from "../hedera/mirror.js";
 
 /**
@@ -53,7 +53,7 @@ async function main(): Promise<void> {
       ["request hash", m.requestHash],
       ["response hash", m.responseHash],
       ["reasoning hash", m.reasoningHash],
-      ["signed", m.signature ? "yes" : undefined],
+      ["signed", m.signature ? (m.signer ? `yes, by ${m.signer}` : "yes") : undefined],
       ["note", m.note],
     ];
     for (const [label, value] of lines) {
@@ -63,6 +63,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });

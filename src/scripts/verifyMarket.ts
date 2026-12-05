@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ContractId } from "@hiero-ledger/sdk";
-import { loadConfig, projectRoot } from "../config.js";
+import { errorText, loadConfig, projectRoot } from "../config.js";
 
 /**
  * Verify the deployed ParimutuelMarket on HashScan (Sourcify, Hedera testnet chain 296).
@@ -58,6 +58,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });

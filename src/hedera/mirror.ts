@@ -47,9 +47,28 @@ export async function readTopic(topicId: string, limit = 100): Promise<TopicEntr
   return entries.slice(0, limit);
 }
 
-/** True when the topic already holds a trade made with --demo. The demo bypass is good for one trade. */
-export async function demoTradeUsed(topicId: string): Promise<boolean> {
-  // Read the whole topic: the demo trade is near the start and must never scroll out of view.
-  const entries = await readTopic(topicId, Number.MAX_SAFE_INTEGER);
-  return entries.some((entry) => entry.message?.kind === "trade" && entry.message.demo === true);
+/**
+ * True when the topic already holds a trade made with --demo. The demo bypass is good for one trade.
+ * Scans oldest-first and stops at the first demo trade, which sits near the start of the topic,
+ * so the check never misses it and usually reads a single page.
+ */
+export async function demoTradeUsed(topicId: string, maxPages = 200): Promise<boolean> {
+  let next: string | null | undefined = `/api/v1/topics/${encodeURIComponent(topicId)}/messages?order=asc&limit=100`;
+  for (let page = 0; next && page < maxPages; page += 1) {
+    const response = await fetch(`${TESTNET_MIRROR}${next}`, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new Error(`Mirror node ${response.status} for topic ${topicId}`);
+    const body = (await response.json()) as MirrorPage;
+    for (const item of body.messages ?? []) {
+      try {
+        const message = JSON.parse(Buffer.from(item.message, "base64").toString("utf8")) as Partial<HcsLogMessage>;
+        if (message.kind === "trade" && message.demo === true) return true;
+      } catch {
+        // not a JSON message; skip
+      }
+    }
+    next = body.links?.next;
+  }
+  // Refuse rather than allow a second demo trade if the topic is too long to scan.
+  if (next) throw new Error(`Topic ${topicId} is longer than ${maxPages * 100} messages; cannot confirm the demo trade is unused`);
+  return false;
 }
