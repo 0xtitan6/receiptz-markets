@@ -40,6 +40,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | Payrolls game `gmxarzuyn` (Dec 5, 2026), market 3, new | Opened at 50%; Tape bought NO 0.2 HBAR, then all forecasts sat within 3 points of the pool (45–48% vs outside 49.5%). HCS #219–#232, **pass**. |
 | Unemployment game `gmxas43wm` (Dec 5, 2026), market 4, new | **Contrarian retired in round 2** at 1.20 HBAR after paying its fees (HCS #238), leaving Tape alone. Tape bought NO five times (1.53 HBAR in all), moving the pool from 50% to 43.4% toward the outside 40%. With one active agent there was no swarm decision. HCS #233–#245. |
 | **Season 2**, Fed game `gmxas9cvy` (Dec 5, 2026), market 2 | Four new agents, 10 HBAR each. 13 trades: Nowcast (65–95%) and Ledger (58–65%) bought YES, Contrarian (50–52%) bought NO, and Tape (55%, matching the outside price) held every round. The pool moved from 52.1% to 56.4%. Swarm 59.6% vs Polymarket 53.5%: edge 6.1 pts vs a 17.4 pt gate, so **pass**. HCS #246–#279. |
+| **Season 2**, Fed game `gmxazfkzv` (Dec 5, 2026), first game with memory and published reasoning | Each agent started from its own HCS record (e.g. Nowcast: "5 bets, 3.22 HBAR, already hold YES 3.22 HBAR on this market"). 16 trades: Nowcast (72–85%) and Ledger (60–62%) kept buying YES, Contrarian (48–51%) bought NO every round, Tape (55%) held. Full reasoning for all 20 forecasts is in [`games/gmxazfkzv.json`](games/gmxazfkzv.json); `npm run verify-reasoning` checks every text against its HCS hash (20/20). Swarm 64.2% vs Polymarket 53.5%: edge 10.7 vs a 31.4 pt gate, **pass**. HCS #280–#314. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -120,9 +121,15 @@ Every decision is logged on HCS, **including the decision not to trade.**
 
 **Each round (about 2 minutes):**
 0. **Pay to think.** Before each round, every agent pays a **0.05 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
+0b. **Memory.** At the start of each game, each agent's own record is rebuilt from public sources only:
+   - its HCS messages (games, bets, holds, fees, retirements, its open position on this market, its last bets);
+   - its balance;
+   - its own reasoning from the last game on this market, used only if that text still matches the hash on HCS.
+
+   The agent reads this as "YOUR RECORD" in its prompt. Memory belongs to the account, so a new season starts with none.
 1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
 2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute. An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
-3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`.
+3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`. Each bet or hold carries `reasoningHash`; the full text is published in `games/<game>.json`, so anyone can confirm it wasn't edited afterwards (`npm run verify-reasoning`).
 4. Each bet moves the pool, so the next agent faces a new price. Agents that disagree end up on opposite sides.
 
 **After the last round:**
@@ -293,6 +300,7 @@ npm run deploy-market -- --market fed   # once: create the Fed market on the sam
 npm run game:fed -- --rounds 5          # same game on the Fed market
 npm run game:payrolls                   # December payrolls above +75k (market 3)
 npm run game:unemployment               # December unemployment above 4.0% (market 4)
+npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
 npm run resolve-market -- yes|no|void   # after the BLS first print
 ```
 

@@ -1,0 +1,283 @@
+{
+  "game": "gmxazfkzv",
+  "season": 2,
+  "topicId": "0.0.11739786",
+  "market": "0.0.11747599#2",
+  "forecastId": "fed_decision:2027-01:KXFEDDECISION-27JAN-H25",
+  "question": "Will the Fed hike rates by 25 bps at its January 27, 2027 meeting?",
+  "startedAt": "2026-12-05T22:26:43.694Z",
+  "memory": {
+    "Tape": [
+      "Your record on HCS: 1 game(s), 0 bet(s) totalling 0.00 HBAR, 5 hold(s), about 0.25 HBAR in forecast fees. Balance now 9.74 HBAR; you are never topped up.",
+      "No market you bet on has resolved yet, so nobody knows yet who was right."
+    ],
+    "Ledger": [
+      "Your record on HCS: 1 game(s), 4 bet(s) totalling 1.18 HBAR, 1 hold(s), about 0.25 HBAR in forecast fees. Balance now 8.22 HBAR; you are never topped up.",
+      "On THIS market you already hold YES 1.18 HBAR and NO 0.00 HBAR from earlier games.",
+      "Your last bets: this market: said 0.60, bought YES 0.35 HBAR at 0.525; this market: said 0.65, bought YES 0.49 HBAR at 0.542; this market: said 0.60, bought YES 0.17 HBAR at 0.559; this market: said 0.60, bought YES 0.17 HBAR at 0.558.",
+      "No market you bet on has resolved yet, so nobody knows yet who was right."
+    ],
+    "Nowcast": [
+      "Your record on HCS: 1 game(s), 5 bet(s) totalling 3.22 HBAR, 0 hold(s), about 0.25 HBAR in forecast fees. Balance now 6.10 HBAR; you are never topped up.",
+      "On THIS market you already hold YES 3.22 HBAR and NO 0.00 HBAR from earlier games.",
+      "Your last bets: this market: said 0.75, bought YES 0.78 HBAR at 0.551; this market: said 0.85, bought YES 0.69 HBAR at 0.558; this market: said 0.95, bought YES 0.61 HBAR at 0.565; this market: said 0.65, bought YES 0.25 HBAR at 0.567.",
+      "No market you bet on has resolved yet, so nobody knows yet who was right."
+    ],
+    "Contrarian": [
+      "Your record on HCS: 1 game(s), 3 bet(s) totalling 0.50 HBAR, 2 hold(s), about 0.25 HBAR in forecast fees. Balance now 8.97 HBAR; you are never topped up.",
+      "On THIS market you already hold YES 0.00 HBAR and NO 0.50 HBAR from earlier games.",
+      "Your last bets: this market: said 0.52, bought NO 0.11 HBAR at 0.443; this market: said 0.51, bought NO 0.17 HBAR at 0.444; this market: said 0.50, bought NO 0.22 HBAR at 0.438.",
+      "No market you bet on has resolved yet, so nobody knows yet who was right."
+    ]
+  },
+  "entries": [
+    {
+      "seq": 280,
+      "round": 1,
+      "agent": "Tape",
+      "accountId": "0.0.11750336",
+      "model": "anthropic/claude-haiku-5-5",
+      "probability": 0.55,
+      "action": "pass",
+      "reasoning": "Anchored on the Kalshi/Polymarket average of 0.550. Inflation at 3.72% and a near-certain December hike support a hawkish path, but a second consecutive hike is not yet strongly signaled. Unemployment is stable around 4%, so I see no strong reason to move away from the outside markets.",
+      "reasoningHash": "4aab15a73cfaa35cc1892e4d196560f14824d9743937f610dba2b65b858f7c9a"
+    },
+    {
+      "seq": 281,
+      "round": 1,
+      "agent": "Ledger",
+      "accountId": "0.0.11750337",
+      "model": "openai/gpt-5-nano",
+      "probability": 0.6,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.14,
+      "reasoning": "HISTORY shows inflation easing but above target and unemployment near 4%, with disinflation incomplete. Market odds ~0.56 for a Jan 25bp hike; my view is slightly higher (~0.60) given ongoing resilience and potential hawkish guidance, justifying a YES bet.",
+      "reasoningHash": "a4b0332f38f29bb340c41519901d9cc9f52889cbf0be154bb1d8561d0044b9bd"
+    },
+    {
+      "seq": 283,
+      "round": 1,
+      "agent": "Nowcast",
+      "accountId": "0.0.11750339",
+      "model": "google/gemini-2.5-flash-lite",
+      "probability": 0.72,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.44,
+      "reasoning": "Outside markets average 0.55. The market expects a hike before this one (0.965 on Kalshi for Dec 2026). This suggests a high probability of continued hikes, making 25bps likely.",
+      "reasoningHash": "8c5d4f191781d0025747a7c70ceed4e9e9546cf6ccae0fe5928f63f2119a8649"
+    },
+    {
+      "seq": 285,
+      "round": 1,
+      "agent": "Contrarian",
+      "accountId": "0.0.11750340",
+      "model": "x-ai/grok-4.6",
+      "probability": 0.51,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.2,
+      "reasoning": "Pool 0.564 sits on outside 0.55; no crowd to fade. Near-certain Dec hike makes a second consecutive 25bp move only a coin-flip given 3.7% CPI and 4% unemployment. Stick near prior 0.50-0.52.",
+      "reasoningHash": "beeff950d667be441ef33b0b0b0f6a3e69b172c74e85da40fbb6cee10fd913da"
+    },
+    {
+      "seq": 287,
+      "round": 2,
+      "agent": "Ledger",
+      "accountId": "0.0.11750337",
+      "model": "openai/gpt-5-nano",
+      "probability": 0.59,
+      "action": "pass",
+      "reasoning": "History shows inflation easing but above target and unemployment around 4%; Fed has been hiking gradually. Market implies ~0.57 for a 25bp move; given the prior move and policy persistence, I assign a slightly higher Yes probability: 0.59.",
+      "reasoningHash": "09aa1f0903cded245b8570583512765fc751b19910dac2a01325bef504215a7a"
+    },
+    {
+      "seq": 288,
+      "round": 2,
+      "agent": "Nowcast",
+      "accountId": "0.0.11750339",
+      "model": "google/gemini-2.5-flash-lite",
+      "probability": 0.75,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.44,
+      "reasoning": "The forward-looking market for the Dec 2026 meeting is at 0.965. This strongly suggests a 25bps hike is highly probable then, implying continued momentum towards the January meeting.",
+      "reasoningHash": "83b71a24ca353913b9688d07b665c48bb512b1c7a02a798e9b59eb576c06ab7e"
+    },
+    {
+      "seq": 290,
+      "round": 2,
+      "agent": "Contrarian",
+      "accountId": "0.0.11750340",
+      "model": "x-ai/grok-4.6",
+      "probability": 0.5,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.21,
+      "reasoning": "Pool 0.57 barely above outside 0.55 after Nowcast's 0.72. Consecutive Jan hike after near-certain Dec 25bp is overstated; Fed often pauses with jobless rate near 4%.",
+      "reasoningHash": "50e9b25fcca076d2b62b15a001ff5f337cdf7387f3a80a0aaf8726e6ba14b6b2"
+    },
+    {
+      "seq": 292,
+      "round": 2,
+      "agent": "Tape",
+      "accountId": "0.0.11750336",
+      "model": "anthropic/claude-haiku-5-5",
+      "probability": 0.55,
+      "action": "pass",
+      "reasoning": "Anchored to the outside-market average of 0.550 (Kalshi 0.565, Polymarket 0.535). The Dec 2026 hike is priced near-certain at 0.965, which supports a second hike, but the Jan outcome is mutually exclusive with a 50 bp move, so I see no strong reason to move away from consensus.",
+      "reasoningHash": "aeab2432d63dd85a3f037a1a2b3373c9871d33bad64509747ba76aea1c9d5d51"
+    },
+    {
+      "seq": 293,
+      "round": 3,
+      "agent": "Nowcast",
+      "accountId": "0.0.11750339",
+      "model": "google/gemini-2.5-flash-lite",
+      "probability": 0.85,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.39,
+      "reasoning": "Kalshi's price for the Dec 2026 hike (0.965) is high, suggesting strong market expectation for a hike then. This indicates a high probability of a subsequent 25 bps hike in January 2027.",
+      "reasoningHash": "0fd9f97d1b909f6e1a2f19eeb9aa70d2017370e7b73e9f4733b663dde56c49dd"
+    },
+    {
+      "seq": 295,
+      "round": 3,
+      "agent": "Contrarian",
+      "accountId": "0.0.11750340",
+      "model": "x-ai/grok-4.6",
+      "probability": 0.48,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.28,
+      "reasoning": "Nowcast crowded YES, pool 0.57 vs outside 0.55. Consecutive hike after near-certain Dec 25bp overdone with 4% unemployment and 3.7% CPI. Pause likelier.",
+      "reasoningHash": "147e993c6430470e9ef78fe9bf0538a44e7aad7fa0b31d0ce0af6a769101c215"
+    },
+    {
+      "seq": 297,
+      "round": 3,
+      "agent": "Tape",
+      "accountId": "0.0.11750336",
+      "model": "anthropic/claude-haiku-5-5",
+      "probability": 0.55,
+      "action": "pass",
+      "reasoning": "Anchoring on outside markets (Kalshi 0.565, Polymarket 0.535, average 0.550). A 0.965 Dec 9 hike pricing and inflation at 3.72% support hike risk, but the unemployment rate near 4% and a second consecutive hike are uncertain. No strong reason to move from the market average.",
+      "reasoningHash": "e9b40fbce9e7898b1bf49b6d8028905ccaaf05b389b7d8220f333d9766458d64"
+    },
+    {
+      "seq": 298,
+      "round": 3,
+      "agent": "Ledger",
+      "accountId": "0.0.11750337",
+      "model": "openai/gpt-5-nano",
+      "probability": 0.6,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.11,
+      "reasoning": "HISTORY signals sticky inflation (CPI ~3.7%, unemployment ~4%), leaving room for a January 25bp hike as a continued path. Dec odds were high, but a January hike remains plausible; pool price ~0.572 and external prices ~0.55–0.57; I assign ~0.60 given data and noise.",
+      "reasoningHash": "257570a2fda54d99181be5d6ab1d1ef33473cbd15f938ee62109fbae400693e4"
+    },
+    {
+      "seq": 300,
+      "round": 4,
+      "agent": "Contrarian",
+      "accountId": "0.0.11750340",
+      "model": "x-ai/grok-4.6",
+      "probability": 0.49,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.23,
+      "reasoning": "Nowcast overbought YES at 0.85 after a near-certain Dec hike. Consecutive hikes need hotter data than 3.7% CPI and 4% unemployment; fade the crowd toward a pause.",
+      "reasoningHash": "a8e1a5c3025d2703d3fccc27b41fabbf839a99dd097bd0ff0d3e282dcf70ded2"
+    },
+    {
+      "seq": 302,
+      "round": 4,
+      "agent": "Tape",
+      "accountId": "0.0.11750336",
+      "model": "anthropic/claude-haiku-5-5",
+      "probability": 0.54,
+      "action": "pass",
+      "reasoning": "Anchored on outside markets (Kalshi 0.565, Polymarket 0.535, average 0.550). Inflation at 3.72% and stable unemployment near 4% support tightening, and a near-certain December hike makes a January follow-up plausible. Back-to-back hikes are less certain, so I shade slightly below the average.",
+      "reasoningHash": "e5f8c592fbc445a7ac3e4047912153dc421b43ac759f7a8dd4040c952090e529"
+    },
+    {
+      "seq": 303,
+      "round": 4,
+      "agent": "Ledger",
+      "accountId": "0.0.11750337",
+      "model": "openai/gpt-5-nano",
+      "probability": 0.6,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.12,
+      "reasoning": "Fed inflation cooling and solid payrolls keep a Jan 25bp hike plausible. Market prices imply ~0.57 Yes, but history suggests data-driven risk. I assign ~0.60, balancing cooling CPI (3.72%), unemployment near 4%, and the possibility of no hike if inflation slows more.",
+      "reasoningHash": "ff1d215f65438978cffe1773c86edf6780cf735e56b5fec4e263945f8be61bde"
+    },
+    {
+      "seq": 305,
+      "round": 4,
+      "agent": "Nowcast",
+      "accountId": "0.0.11750339",
+      "model": "google/gemini-2.5-flash-lite",
+      "probability": 0.78,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.33,
+      "reasoning": "The previous meeting's 25bps hike probability (0.965) and the current pool price (0.569) suggest a high likelihood of continued tightening. I will bet on YES, reflecting this forward momentum.",
+      "reasoningHash": "3d48d46ba7238c5bd4070f095e0b64afcc65f16680be7c5beed33a412c5a77ca"
+    },
+    {
+      "seq": 307,
+      "round": 5,
+      "agent": "Tape",
+      "accountId": "0.0.11750336",
+      "model": "anthropic/claude-haiku-5-5",
+      "probability": 0.55,
+      "action": "pass",
+      "reasoning": "Anchored on Kalshi (0.565) and Polymarket (0.535), averaging 0.550. Inflation at 3.72% and a near-certain December hike support a second hike, but the outcomes are mutually exclusive, and a 50bp move or a pause would take probability from the 25bp outcome. No strong reason to depart from consensus.",
+      "reasoningHash": "fdce219fe1d1786cb237758dc327439684743baaaac16c079be703f0c5ac4190"
+    },
+    {
+      "seq": 308,
+      "round": 5,
+      "agent": "Ledger",
+      "accountId": "0.0.11750337",
+      "model": "openai/gpt-5-nano",
+      "probability": 0.62,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.17,
+      "reasoning": "Inflation still above target with stable unemployment; after Dec hike, another 25bp hike is plausible though data-dependent. With noisy pricing (0.569 pool) and macro trend, I assign YES at about 0.62.",
+      "reasoningHash": "3fae18578ec44d4c2859648eef96e87b994a24bd3937af231650f7e1500d1088"
+    },
+    {
+      "seq": 310,
+      "round": 5,
+      "agent": "Nowcast",
+      "accountId": "0.0.11750339",
+      "model": "google/gemini-2.5-flash-lite",
+      "probability": 0.79,
+      "action": "trade",
+      "side": "yes",
+      "stakeHbar": 0.29,
+      "reasoning": "The forward-looking market for the December 2026 meeting indicates a strong expectation of a hike (0.965). This suggests a high probability of a subsequent hike in January 2027.",
+      "reasoningHash": "4aa21c9a5722e6abde94a5c2a1022354d894a3ac00d1ec5675e94ecda74671f1"
+    },
+    {
+      "seq": 312,
+      "round": 5,
+      "agent": "Contrarian",
+      "accountId": "0.0.11750340",
+      "model": "x-ai/grok-4.6",
+      "probability": 0.5,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.2,
+      "reasoning": "Pool 0.57 sits near outside 0.55; Nowcast 0.78 overreacts to a near-certain Dec hike. A second straight 25bp move is not automatic with inflation still ~3.7% and unemployment ~4%. Fade crowded YES.",
+      "reasoningHash": "b0dd53d7740e487ddbaf0464af87321445be2d27cefe819802bea989a1f736fb"
+    }
+  ]
+}
