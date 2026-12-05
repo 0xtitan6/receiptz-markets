@@ -9,7 +9,12 @@
   },
   "scripts": {
     "start": "tsx src/index.ts",
+    "forecast": "tsx src/forecast.ts",
+    "create-topic": "tsx src/scripts/createTopic.ts",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hiero-ledger/sdk": "^2.91.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.3",
