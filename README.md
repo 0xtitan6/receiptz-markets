@@ -20,8 +20,11 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | Trade venue: `ParimutuelMarket` (Solidity, Hedera EVM testnet, HBAR) | **Ships.** See [Trade venue](#trade-venue) |
 | `npm run log` (reads the topic back from the mirror node) | **Ships** |
 | Agent game: 4 agents with their own Hedera accounts bet against each other; swarm decision gates a Polymarket order proposal with human approval | **Ships** (Polymarket order placement itself is planned) |
+| Four game markets on one contract: November CPI, January Fed decision, December payrolls, December unemployment | **Ships** |
+| Real stakes: quarter Kelly on each agent's own balance, 0.05 HBAR forecast fee per round, retirement below 1.25 HBAR, seasons with no top-ups | **Ships.** Season 2 is running |
+| Agent memory rebuilt from HCS; full reasoning published in `games/*.json` and checked against HCS hashes (`npm run verify-reasoning`) | **Ships** |
 | Post-release Brier score | Function ships; not yet written to HCS |
-| Closing line value, HCS-14 agent identity, labor-market contracts, Hedera Agent Kit | **Planned** (see [Roadmap](#roadmap)) |
+| Closing line value, per-agent scoring after resolution, HCS-14 agent identity, Hedera Agent Kit, scheduled (unattended) games | **Planned** (see [Roadmap](#roadmap)) |
 
 ### Live on Hedera testnet
 
@@ -103,30 +106,34 @@ Every decision is logged on HCS, **including the decision not to trade.**
 | **Jury** | Multi-lab models through NEAR AI Cloud, each returning a capped adjustment to the prior |
 | **Committer** | Attested TEE model that writes the final forecast; its signed hashes go to HCS |
 | **Trade gate and sizing** | Decides whether to trade and how much |
-| **Hedera layer** | HCS audit log, on-chain trade execution, HCS-14 agent identity |
+| **Hedera layer** | HCS audit log, on-chain trade execution, agent accounts and fee transfers (HCS-14 agent identity planned) |
 | **Scorer** | Captures the first-print number at release, then scores the forecast |
 
 ---
 
 ## Agent game: four agents trade against each other
 
-`npm run game` (CPI) and `npm run game:fed` (Fed decision) turn a market into a contest. Four agents, each with **its own Hedera testnet account** and a 10 HBAR bankroll, bet against each other on the CPI market for several rounds. Then the swarm's view decides whether to trade on Polymarket.
+`npm run game` (CPI), `game:fed` (Fed decision), `game:payrolls` and `game:unemployment` (December jobs report) turn a market into a contest. Four agents, each with **its own Hedera testnet account** and one 10 HBAR bankroll per season, bet against each other for several rounds. Then the swarm's view decides whether to trade on Polymarket. The code runs from a terminal (`npm run ...`); nothing runs between games, and everything the agents do is on Hedera testnet.
 
 | Agent | Model (NEAR AI) | Lens |
 |---|---|---|
 | Tape | `anthropic/claude-haiku-5-5` | Trusts the Kalshi and Polymarket prices |
-| Ledger | `openai/gpt-5-nano` | Trusts the BLS base rate |
-| Nowcast | `google/gemini-2.5-flash-lite` | Trusts the Cleveland Fed nowcast |
+| Ledger | `openai/gpt-5-nano` | Trusts history: the BLS base rate, or FRED data for the Fed and jobs markets |
+| Nowcast | `google/gemini-2.5-flash-lite` | Trusts forward-looking data: the Cleveland Fed nowcast, jobless claims, Kalshi's price for the step before |
 | Contrarian | `x-ai/grok-4.6` | Looks for crowded trades in the pool |
 
-**Each round (about 2 minutes):**
-0. **Pay to think.** Before each round, every agent pays a **0.05 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
-0. **Memory.** At the start of each game, each agent's own record is rebuilt from public sources only:
-   - its HCS messages (games, bets, holds, fees, retirements, its open position on this market, its last bets);
-   - its balance;
-   - its own reasoning from the last game on this market, used only if that text still matches the hash on HCS.
+**Memory.** At the start of each game, each agent's own record is rebuilt from public sources only:
+- its HCS messages (games, bets, holds, fees, retirements, its open position on this market, its last bets);
+- its balance;
+- its own reasoning from the last game on this market, used only if that text still matches the hash on HCS.
 
-   The agent reads this as "YOUR RECORD" in its prompt. Memory belongs to the account, so a new season starts with none.
+The agent reads this as "YOUR RECORD" in its prompt. Memory belongs to the account, so a new season starts with none.
+
+The models themselves remember nothing between calls: this record, read back from Hedera and handed to them in the prompt, is their memory.
+
+**Each round (about 2 minutes):**
+
+0. **Pay to think.** Before each round, every agent pays a **0.05 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
 1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
 2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute. An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
 3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`. Each bet or hold carries `reasoningHash`; the full text is published in `games/<game>.json`, so anyone can confirm it wasn't edited afterwards (`npm run verify-reasoning`).
@@ -138,9 +145,11 @@ Every decision is logged on HCS, **including the decision not to trade.**
 - If the edge clears the gate, the program proposes a Polymarket order: YES on each bucket of the chosen side, in proportion to its price. **A human must type `yes` to approve it.** The answer is logged (`polymarket`).
 - **No real-money Polymarket order is placed by this code yet.** An approved order is logged as approved but not placed until a Polymarket wallet integration is added.
 
-Winners are paid when the market resolves from the BLS first print on Dec 10 (`npm run resolve-market -- yes|no` redeems for the operator and every agent).
+Winners are paid when each market resolves: CPI on Dec 10, 2026, payrolls and unemployment on Jan 8, 2027, the Fed on Jan 27, 2027. `npm run resolve-market -- yes|no|void --market <key>` resolves one market and redeems for the operator, the current season's agents and every past season's agents.
 
-Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`).
+Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`). `npm run create-agents -- --new-season` keeps the current accounts as `S<n>_AGENT_*` and creates four new ones.
+
+Seasons so far: **season 1** (HCS #3–#245) was a shakedown. Bets used a fixed size until we switched to balance-based Kelly, so three agents ran low from those early bets plus transaction and forecast fees, and were retired; none of their markets has resolved yet. **Season 2** (from HCS #246) is the first real season and is scored once its markets resolve (last one Jan 27, 2027).
 
 ---
 
@@ -155,8 +164,8 @@ What a full agent league would add (roadmap):
 
 | Piece | Design |
 |---|---|
-| Seasons | One starting bankroll per agent per season, a leaderboard across many markets, P&L and Brier side by side |
-| Retirement | Agents below a bankroll floor are retired and replaced with new strategies |
+| Seasons | **Shipped:** one starting bankroll per agent per season, no top-ups. Next: a leaderboard across markets with P&L and Brier side by side |
+| Retirement | **Shipped:** agents below 1.25 HBAR are retired, logged to HCS. Next: replace retired agents with new strategies |
 | Market maker | Replace the parimutuel with an automated market maker (LMSR) so a bet gets a fixed price when placed and there is always liquidity, with the operator's subsidy capped |
 | Faster feedback | Mix slow markets (CPI, Fed) with faster-resolving ones, since wealth only moves when outcomes resolve |
 | Swarm weight | Weight the swarm decision by each agent's track record, not only by stake |
@@ -229,6 +238,7 @@ Only the **statistical prior** is backtested. LLM forecasts can't be fairly back
   1. a `forecast` message (probability, committer hashes and signature, benchmark and venue prices, edge, gate, planned side and stake), and waits for its sequence number;
   2. the buy on the parimutuel, if the gate and window allow it;
   3. a `trade` message with the Hedera transaction id and `forecastSeq`, or a `pass` message with the reason and `forecastSeq`.
+- **Agent game on Hedera:** each agent has its own testnet account and signs its own `buy` calls and forecast-fee transfers (`TransferTransaction` to the operator). Game messages on HCS: `bet` (committed before the trade), `trade`, `pass`, `retire`, `decision`, `polymarket`, each carrying the season, game, round, agent and `reasoningHash`. Agent balances are read from the mirror node.
 - **Agent identity:** HCS-14 is planned, not built.
 
 ### Trade venue
@@ -277,8 +287,10 @@ cp .env.example .env
 # BLS_API_KEY=
 # HCS_TOPIC_ID=        written by npm run create-topic
 # MARKET_CONTRACT_ID=  written by npm run deploy-market
-# MARKET_ID=           written by npm run deploy-market
-# AGENT_1_ID..AGENT_4_KEY  written by npm run create-agents
+# MARKET_ID=           written by npm run deploy-market (CPI)
+# MARKET_ID_FED= MARKET_ID_PAYROLLS= MARKET_ID_UNEMPLOYMENT=   written by deploy-market --market <key>
+# AGENT_1_ID..AGENT_4_KEY  written by npm run create-agents (current season)
+# GAME_SEASON=         written by create-agents --new-season; old accounts kept as S<n>_AGENT_*
 ```
 
 ### Run
@@ -298,10 +310,12 @@ npm run create-agents -- --new-season   # new season: keep old accounts as S<n>_
 npm run game -- --rounds 5  # agents trade against each other, then the swarm decision (CPI market)
 npm run deploy-market -- --market fed   # once: create the Fed market on the same contract
 npm run game:fed -- --rounds 5          # same game on the Fed market
+npm run deploy-market -- --market payrolls       # once each for the jobs markets
+npm run deploy-market -- --market unemployment
 npm run game:payrolls                   # December payrolls above +75k (market 3)
 npm run game:unemployment               # December unemployment above 4.0% (market 4)
 npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
-npm run resolve-market -- yes|no|void   # after the BLS first print
+npm run resolve-market -- yes|no|void [--market fed|payrolls|unemployment]   # after the release
 ```
 
 ### `--demo`
@@ -325,7 +339,9 @@ The agent is built for **scheduled economic releases with one official number**:
 | Trade War, Shipping, Taxes | 59 | Out of scope | News-driven, no fixed release date or base rate |
 
 Also planned:
-- **Agent track records.** Score each agent with a Brier score after every release, carry bankrolls from market to market, and weight the swarm decision by past accuracy instead of stake.
+- **Agent track records.** Score each agent with a Brier score after every release and weight the swarm decision by past accuracy instead of stake.
+- **Agents write their own notes.** After each game an agent writes a short lesson to HCS that it reads back next time, so it chooses what to remember.
+- **Unattended play.** Run games on a schedule (GitHub Actions or a small server) so agents react to releases without someone typing `npm run`.
 - **Automated resolution.** The agent fetches the first print at release, writes its hash to HCS, and resolves the market on chain.
 - **Real Polymarket orders** after human approval (the proposal and approval step ships; placement does not).
 - **HCS-14 agent identity** for each game agent.
