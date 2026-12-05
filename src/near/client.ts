@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { loadConfig } from "../config.js";
+import { verifyMessage } from "ethers";
+import { loadConfig, redactSecrets } from "../config.js";
 import { sha256 } from "../hash.js";
 
 export interface ChatMessage {
@@ -16,6 +17,8 @@ export interface ChatResult {
   signature?: string;
   signatureKind?: string;
   signedText?: string;
+  /** Address recovered from the ECDSA signature itself (EIP-191), not taken from the API's word. */
+  signerAddress?: string;
 }
 
 interface AttestationReport {
@@ -113,6 +116,18 @@ async function fetchSignature(
   throw new Error(`${model}: no signature for ${id}`);
 }
 
+/**
+ * Recover the signer of an EIP-191 (personal_sign) ECDSA signature over `text`.
+ * Returns undefined if the signature does not parse.
+ */
+export function recoverSigner(text: string, signature: string): string | undefined {
+  try {
+    return verifyMessage(text, signature);
+  } catch {
+    return undefined;
+  }
+}
+
 function hashesMatch(signedText: string, requestHash: string, responseHash: string): boolean {
   const text = signedText.toLowerCase();
   return text.includes(requestHash.toLowerCase()) && text.includes(responseHash.toLowerCase());
@@ -121,9 +136,10 @@ function hashesMatch(signedText: string, requestHash: string, responseHash: stri
 /**
  * One non-streaming chat completion.
  * Jury calls are Incognito and keep the gateway signature.
- * The committer call pins the TEE model's published signing key and requires
- * a signature whose text contains the request and response hashes.
- * Intel quote verification is not performed.
+ * Every call's ECDSA signature is verified locally: the signer is recovered from
+ * the signed text and must match the signing address. The committer call also
+ * pins the TEE model's published signing key, so the recovered signer must be
+ * the attested key. Intel TDX quote verification is not performed.
  */
 export async function completeChat(input: {
   model: string;
@@ -171,7 +187,7 @@ export async function completeChat(input: {
     });
   }
   if (!sent.response.ok) {
-    throw new Error(`${input.model}: chat ${sent.response.status} ${sent.responseBody.slice(0, 180)}`);
+    throw new Error(`${input.model}: chat ${sent.response.status} ${redactSecrets(sent.responseBody.slice(0, 180))}`);
   }
 
   const parsed = JSON.parse(sent.responseBody) as {
@@ -196,7 +212,13 @@ export async function completeChat(input: {
       `${input.model}: signature does not cover this request and response (${signature.signature_kind ?? "no kind"})`,
     );
   }
-  if (signing && signature.signing_address?.toLowerCase() !== signing.address.toLowerCase()) {
+  // Verify the signature cryptographically: recover the signer from the signed text
+  // and require it to be the address the API names (and, for TEE calls, the attested key).
+  const recovered = recoverSigner(signature.text, signature.signature!);
+  if (!recovered || recovered.toLowerCase() !== (signature.signing_address ?? "").toLowerCase()) {
+    throw new Error(`${input.model}: signature does not verify against its signing address`);
+  }
+  if (signing && recovered.toLowerCase() !== signing.address.toLowerCase()) {
     throw new Error(`${input.model}: signature signer does not match the attestation key`);
   }
 
@@ -209,5 +231,6 @@ export async function completeChat(input: {
     signature: signature.signature,
     signatureKind: signature.signature_kind,
     signedText: signature.text,
+    signerAddress: recovered,
   };
 }

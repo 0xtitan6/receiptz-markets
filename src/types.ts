@@ -97,6 +97,8 @@ export interface Attestation {
   responseHash: string;
   /** Model-level TEE signature over model_id : requestHash : responseHash. */
   signature?: string;
+  /** Signer recovered from the signature (EIP-191), checked against the attested key. */
+  signer?: string;
 }
 
 export interface CommittedForecast {
@@ -164,6 +166,8 @@ export interface HcsLogMessage {
   note?: string;
   /** TEE or gateway signature. Omitted when it does not fit in one HCS chunk. */
   signature?: string;
+  /** Address recovered from `signature` over "modelId:requestHash:responseHash". */
+  signer?: string;
   /** Benchmark price from Kalshi and Polymarket (price data only). */
   marketPrice?: number;
   /** Implied YES price on the trade venue when the decision was made. */

@@ -291,6 +291,7 @@ function forecastMessage(
     requestHash: committed.attestation.requestHash,
     responseHash: committed.attestation.responseHash,
     signature: committed.attestation.signature,
+    signer: committed.attestation.signer,
     action: decision.action,
     side: decision.side,
     stakeHbar: decision.stakeHbar,

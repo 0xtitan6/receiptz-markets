@@ -1,3 +1,4 @@
+import { errorText } from "./config.js";
 import { MARKET_WEIGHT, NOVEMBER_2026_CPI_RULE, RUN_GATE, RUN_VENUE } from "./contracts/november2026Cpi.js";
 import { runPreRelease } from "./pipeline.js";
 
@@ -27,6 +28,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });

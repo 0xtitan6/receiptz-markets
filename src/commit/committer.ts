@@ -51,6 +51,7 @@ export async function attestForecast(
       requestHash: chat.requestHash,
       responseHash: chat.responseHash,
       signature: chat.signature,
+      signer: chat.signerAddress,
     },
   };
 }

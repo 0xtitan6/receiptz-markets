@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ContractCreateTransaction, ContractFunctionParameters, ContractId, Hbar } from "@hiero-ledger/sdk";
 import { gameMarketFromArgs } from "../game/markets.js";
-import { loadConfig, projectRoot, writeEnvValue } from "../config.js";
+import { errorText, loadConfig, projectRoot, writeEnvValue } from "../config.js";
 import { hederaClient } from "../hedera/client.js";
 import { callMarket, hbarToTinybars, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
 
@@ -99,6 +99,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });
