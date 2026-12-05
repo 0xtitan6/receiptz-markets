@@ -22,6 +22,9 @@ import { currentSeason, loadAgentAccounts, type AgentAccount } from "./agents.js
 import { gameMarketFromArgs, type GameMarket } from "./markets.js";
 import { GAME_LIMITS, GAME_STAKES, kellyStakeHbar } from "./sizing.js";
 import { payHbar } from "../hedera/transfer.js";
+import { readTopic } from "../hedera/mirror.js";
+import { agentMemory } from "./memory.js";
+import { writeGameRecord, type GameRecord } from "./reasoning.js";
 import { fetchBuckets, proposeOrder } from "./polymarket.js";
 
 /**
@@ -59,6 +62,8 @@ interface AgentState {
   feeTxId?: string;
   /** Why the agent was retired, once it is. */
   retired?: string;
+  /** Its own record, rebuilt from HCS at the start of the game. */
+  memory: string[];
 }
 
 interface BetRecord {
@@ -117,6 +122,7 @@ function agentPrompt(
   return [
     `You are ${state.agent.name}, one of four agents trading a prediction market on Hedera against each other.`,
     state.agent.lens,
+    state.memory.length > 0 ? `YOUR RECORD:\n${state.memory.join("\n")}` : "",
     'Reply with JSON only: {"probability": <your probability of YES, between 0.02 and 0.98>, "reasoning": "<under 60 words>"}',
     `Question: ${rule.question}`,
     `Resolution: ${game.onChainRules}`,
@@ -210,7 +216,46 @@ async function main(): Promise<void> {
   console.log(`  Outside markets ${pct(consensus.price)}`);
   for (const line of [...evidence.history, ...evidence.forward]) console.log(`  ${line}`);
 
-  const states: AgentState[] = agents.map((agent) => ({ agent, spentHbar: 0, feesHbar: 0, yesTinybars: 0n, noTinybars: 0n }));
+  const states: AgentState[] = agents.map((agent) => ({ agent, spentHbar: 0, feesHbar: 0, yesTinybars: 0n, noTinybars: 0n, memory: [] }));
+
+  // Memory: each agent's own record from HCS (and its verified past reasoning).
+  const marketTag = `${config.marketContractId}#${marketId}`;
+  const topic = await readTopic(config.hcsTopicId, 5000);
+  await Promise.all(
+    states.map(async (state) => {
+      state.memory = agentMemory(state.agent, topic, marketTag, await accountBalanceHbar(state.agent.accountId));
+    }),
+  );
+  console.log("  Memory:");
+  for (const state of states) console.log(`    ${state.agent.name.padEnd(10)} ${state.memory[0]}`);
+
+  const record: GameRecord = {
+    game,
+    season,
+    topicId: config.hcsTopicId,
+    market: marketTag,
+    forecastId,
+    question: rule.question,
+    startedAt: new Date().toISOString(),
+    memory: Object.fromEntries(states.map((state) => [state.agent.name, state.memory])),
+    entries: [],
+  };
+  const recordEntry = (state: AgentState, round: number, probability: number, reasoning: string, seq: number, trade?: { side: "yes" | "no"; stakeHbar: number }) => {
+    record.entries.push({
+      seq,
+      round,
+      agent: state.agent.name,
+      accountId: state.agent.accountId,
+      model: state.agent.model,
+      probability: round6(probability),
+      action: trade ? "trade" : "pass",
+      side: trade?.side,
+      stakeHbar: trade?.stakeHbar,
+      reasoning,
+      reasoningHash: sha256(reasoning),
+    });
+    writeGameRecord(record);
+  };
   const operatorId = config.hederaAccountId;
   if (!operatorId) throw new Error("HEDERA_ACCOUNT_ID is required");
 
@@ -313,7 +358,8 @@ async function main(): Promise<void> {
       };
 
       if ("hold" in sized) {
-        await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", note: sized.hold });
+        const held = await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", note: sized.hold });
+        recordEntry(state, round, probability, reasoning, held.sequenceNumber);
         bets.push({ round, agent: state.agent.name, probability, poolPrice: market.yesPrice });
         console.log(`  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  holds (${sized.hold})`);
         continue;
@@ -328,6 +374,7 @@ async function main(): Promise<void> {
         side: sized.side,
         stakeHbar: sized.stakeHbar,
       });
+      recordEntry(state, round, probability, reasoning, commit.sequenceNumber, { side: sized.side, stakeHbar: sized.stakeHbar });
       try {
         const fill = await executeTrade(
           "parimutuel",
@@ -363,6 +410,8 @@ async function main(): Promise<void> {
 
   // Swarm decision: stake-weighted forecast, 1 HBAR floor so agents that held still count.
   const final = await readMarket(marketConfig);
+  console.log("");
+  console.log(`Reasoning: games/${game}.json (${record.entries.length} forecasts; check against HCS with npm run verify-reasoning -- ${game})`);
   // Retired agents get no vote: they could not afford to keep forecasting.
   const voters = states.filter((state) => state.lastProbability !== undefined && !state.retired);
   if (voters.length < 2) {

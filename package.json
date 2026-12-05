@@ -21,6 +21,7 @@
     "game:fed": "tsx src/game/run.ts --market fed",
     "game:payrolls": "tsx src/game/run.ts --market payrolls --rounds 5",
     "game:unemployment": "tsx src/game/run.ts --market unemployment --rounds 5",
+    "verify-reasoning": "tsx src/scripts/verifyReasoning.ts",
     "test:contracts": "forge test",
     "typecheck": "tsc --noEmit"
   },
