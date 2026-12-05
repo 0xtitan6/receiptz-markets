@@ -1,24 +1,50 @@
-import { NotImplemented } from "../errors.js";
+import { TopicId, TopicMessageSubmitTransaction } from "@hiero-ledger/sdk";
+import { loadConfig } from "../config.js";
 import type { HcsLogMessage } from "../types.js";
+import { hederaClient } from "./client.js";
 
 export interface HcsReceipt {
   transactionId: string;
-  /** Consensus timestamp from the receipt. Do not act on a log until this exists. */
+  /** Consensus timestamp from the transaction record. Do not act on a log until this exists. */
   consensusTimestamp: string;
 }
 
+const CHUNK_BYTES = 1024;
+
+function payload(message: HcsLogMessage): string {
+  const full = JSON.stringify(message);
+  if (Buffer.byteLength(full) <= CHUNK_BYTES) return full;
+  const trimmed = JSON.stringify({ ...message, signature: undefined });
+  if (Buffer.byteLength(trimmed) <= CHUNK_BYTES) return trimmed;
+  throw new Error(`HCS payload is ${Buffer.byteLength(trimmed)} bytes; the chunk limit is ${CHUNK_BYTES}`);
+}
+
 /**
- * Append one audit message and wait for the receipt.
- *
- * SDK target: @hashgraph/hedera-agent-kit v4 and @hiero-ledger/sdk.
- * The older hedera-agent-kit package is deprecated. Do not rely on the
- * Agent Kit audit hook: a failed write only hits the console.
- * Messages are chunked at 1,024 bytes. Read them back from the mirror
- * node; the body comes back base64-encoded.
- *
- * A pass is logged with the same care as a trade.
+ * Append one audit message and wait for the receipt and the consensus record.
+ * The topic submit key is the operator, set when the topic is created.
+ * Messages are one JSON object, kept inside a single 1,024-byte chunk.
  */
 export async function appendHcsLog(message: HcsLogMessage): Promise<HcsReceipt> {
-  void message;
-  throw new NotImplemented("hedera/hcs");
+  const config = loadConfig();
+  if (!config.hcsTopicId) {
+    throw new Error("HCS_TOPIC_ID is empty. Run npm run create-topic first.");
+  }
+  const client = hederaClient(config);
+  try {
+    const response = await new TopicMessageSubmitTransaction()
+      .setTopicId(TopicId.fromString(config.hcsTopicId))
+      .setMessage(payload(message))
+      .execute(client);
+    const receipt = await response.getReceipt(client);
+    const status = receipt.status.toString();
+    if (status !== "SUCCESS") throw new Error(`HCS submit status ${status}`);
+    const record = await response.getRecord(client);
+    const transactionId = response.transactionId.toString();
+    return {
+      transactionId,
+      consensusTimestamp: record.consensusTimestamp.toString(),
+    };
+  } finally {
+    client.close();
+  }
 }

@@ -1,4 +1,4 @@
-import { isExcludedPandemicPeriod } from "../data/bls.js";
+import { isExcludedPandemicPeriod, periodIndex } from "../data/bls.js";
 import { logOddsToProb, probToLogOdds } from "../logodds.js";
 import type { Observation, Prior, Resolution } from "../types.js";
 
@@ -12,38 +12,42 @@ export interface PriorInputs {
   event: (current: Observation, previous: Observation | undefined) => boolean;
   /**
    * Weight on the market price, in [0, 1]. The rest goes to the base rate.
-   * OPEN: the README requires a blend and does not fix this weight.
+   * The README requires a blend and does not fix this weight. The run passes it in.
    */
   marketWeight: number;
 }
 
+/** A print from two years ago keeps half the weight of the latest print. */
+export const BASE_RATE_HALF_LIFE_MONTHS = 24;
+
 /**
- * Share of usable prints that matched the contract event.
- * OPEN: recent history should count more (about the last two years).
- * This placeholder is an equal weight over the filtered sample.
+ * Weighted share of usable prints that matched the contract.
+ * March–December 2020 stay out. Age is measured from the newest print in the sample.
  */
 export function historicalBaseRate(
   history: Observation[],
   event: (current: Observation, previous: Observation | undefined) => boolean,
 ): number {
+  if (history.length === 0) throw new Error("base rate needs history");
+  const newest = Math.max(...history.map((obs) => periodIndex(obs.period)));
+  const ordered = [...history].sort((a, b) => periodIndex(a.period) - periodIndex(b.period));
   let hits = 0;
-  let trials = 0;
-  for (let i = 0; i < history.length; i += 1) {
-    const current = history[i];
+  let mass = 0;
+  for (let i = 0; i < ordered.length; i += 1) {
+    const current = ordered[i];
     if (!current || isExcludedPandemicPeriod(current.period)) continue;
-    trials += 1;
-    // Previous print stays the raw predecessor, even if that month was excluded.
-    if (event(current, history[i - 1])) hits += 1;
+    const age = newest - periodIndex(current.period);
+    const weight = 2 ** (-age / BASE_RATE_HALF_LIFE_MONTHS);
+    mass += weight;
+    if (event(current, ordered[i - 1])) hits += weight;
   }
-  if (trials === 0) {
-    throw new Error("base rate needs at least one usable observation");
-  }
-  return hits / trials;
+  if (mass === 0) throw new Error("base rate needs at least one usable observation");
+  return hits / mass;
 }
 
 /**
  * Blend market price and base rate in log-odds.
- * OPEN: log-odds vs raw probability is not specified. Log-odds matches the jury.
+ * Log-odds is the blend used for this run because the jury also speaks log-odds.
  */
 export function blendPrior(input: PriorInputs): Prior {
   const { marketPrice, marketWeight } = input;
@@ -62,7 +66,6 @@ export function blendPrior(input: PriorInputs): Prior {
   };
 }
 
-/** Wire-up once history and the event predicate exist. Kept here so the pipeline has one call. */
 export function computePrior(rule: Resolution, input: PriorInputs): Prior {
   void rule;
   return blendPrior(input);

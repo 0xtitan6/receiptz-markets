@@ -19,6 +19,17 @@ export interface Resolution {
   print: "first";
   question: string;
   rawRule: string;
+  /** BLS series id used to build the base rate. */
+  blsSeriesId: string;
+  kalshiTicker: string;
+  polymarketEventSlug: string;
+  /**
+   * Polymarket bucket slugs that together match this contract's YES side.
+   * Exact-print buckets are not the same market as a Kalshi threshold.
+   */
+  polymarketYesSlugs: string[];
+  /** Reference month for the Cleveland Fed nowcast, YYYY-MM. */
+  referenceMonth: string;
 }
 
 export interface MarketQuote {
@@ -149,6 +160,10 @@ export interface HcsLogMessage {
   releaseHash?: string;
   brier?: number;
   closingLineValue?: number;
+  /** Short decision note. Omitted if the payload would exceed 1,024 bytes. */
+  note?: string;
+  /** TEE or gateway signature. Omitted when it does not fit in one HCS chunk. */
+  signature?: string;
 }
 
 export interface Score {
