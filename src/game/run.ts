@@ -1,8 +1,6 @@
 import { createInterface } from "node:readline/promises";
-import { MARKET_WEIGHT, NOVEMBER_2026_CPI, RUN_GATE } from "../contracts/november2026Cpi.js";
+import { RUN_GATE } from "../contracts/november2026Cpi.js";
 import { loadConfig } from "../config.js";
-import { fetchHistory } from "../data/bls.js";
-import { fetchLeadingIndicators } from "../data/indicators.js";
 import { fetchConsensusPrice } from "../data/markets.js";
 import { quarterKellySize } from "../gate/sizing.js";
 import { decideTrade } from "../gate/tradeGate.js";
@@ -19,16 +17,15 @@ import {
 } from "../hedera/trade.js";
 import { asProbability, parseJsonObject } from "../json.js";
 import { completeChat } from "../near/client.js";
-import { eventFor } from "../parser/resolution.js";
-import { computePrior } from "../prior/prior.js";
-import type { ConsensusPrice, LeadingIndicators, Prior } from "../types.js";
+import type { ConsensusPrice } from "../types.js";
 import { loadAgentAccounts, type AgentAccount } from "./agents.js";
-import { NOVEMBER_2026_CPI_NO_SLUGS, fetchBuckets, proposeOrder } from "./polymarket.js";
+import { gameMarketFromArgs, type GameMarket } from "./markets.js";
+import { fetchBuckets, proposeOrder } from "./polymarket.js";
 
 /**
  * Agent game on the Hedera prediction market.
  *
- *   npm run game [-- --rounds 5]
+ *   npm run game [-- --market cpi|fed --rounds 5]
  *
  * Each round every agent forecasts in parallel, then bets in turn (the order
  * rotates) against the live pool, so each bet moves the price the next agent sees.
@@ -103,13 +100,13 @@ function round6(value: number): number {
 function agentPrompt(
   state: AgentState,
   round: number,
+  game: GameMarket,
   consensus: ConsensusPrice,
-  prior: Prior,
-  indicators: LeadingIndicators,
+  evidence: { history: string[]; forward: string[] },
   market: MarketState,
   history: BetRecord[],
 ): string {
-  const rule = NOVEMBER_2026_CPI;
+  const rule = game.rule;
   const quotes = consensus.quotes.map((quote) => `${quote.venue} ${quote.price.toFixed(3)}`).join(", ");
   const recent = history
     .filter((bet) => bet.round === round - 1)
@@ -123,13 +120,11 @@ function agentPrompt(
     state.agent.lens,
     'Reply with JSON only: {"probability": <your probability of YES, between 0.02 and 0.98>, "reasoning": "<under 60 words>"}',
     `Question: ${rule.question}`,
-    `Resolution: ${rule.rawRule} Only the first BLS print counts.`,
-    `Release: ${rule.releaseAt}`,
-    `Outside markets (price of YES): ${quotes}; average ${consensus.price.toFixed(3)}`,
-    `BLS base rate of YES (24-month half-life, 2020 excluded): ${prior.baseRate.toFixed(3)}. Treat this as a fact.`,
-    indicators.cpiNowcast === undefined
-      ? "Cleveland Fed CPI nowcast: unavailable"
-      : `Cleveland Fed CPI nowcast, month-over-month percent: ${indicators.cpiNowcast}`,
+    `Resolution: ${game.onChainRules}`,
+    `Resolves at: ${rule.releaseAt}`,
+    `OUTSIDE MARKETS (price of YES): ${quotes}; average ${consensus.price.toFixed(3)}`,
+    `HISTORY: ${evidence.history.join(" ") || "unavailable"}`,
+    `FORWARD-LOOKING: ${evidence.forward.join(" ") || "unavailable"}`,
     `Round ${round}. Our pool's YES price is ${market.yesPrice.toFixed(3)} (YES ${tinybarsToHbar(market.yesPool)} HBAR, NO ${tinybarsToHbar(market.noPool)} HBAR).`,
     recent.length > 0 ? `Last round: ${recent.join("; ")}.` : "This is the first round.",
     state.lastProbability !== undefined ? `Your last forecast was ${state.lastProbability.toFixed(3)}.` : "",
@@ -188,11 +183,14 @@ function sizeBet(
 async function main(): Promise<void> {
   const rounds = flag("rounds", 5);
   const config = loadConfig();
-  if (!config.hcsTopicId || !config.marketContractId || !config.marketId || !config.nearAiApiKey) {
-    throw new Error("HCS_TOPIC_ID, MARKET_CONTRACT_ID, MARKET_ID and NEAR_AI_API_KEY are required");
+  const gameMarket = gameMarketFromArgs();
+  const marketId = (process.env[gameMarket.marketIdEnv] ?? "").trim();
+  if (!config.hcsTopicId || !config.marketContractId || !marketId || !config.nearAiApiKey) {
+    throw new Error(`HCS_TOPIC_ID, MARKET_CONTRACT_ID, ${gameMarket.marketIdEnv} and NEAR_AI_API_KEY are required. For a new market: npm run deploy-market -- --market ${gameMarket.key}`);
   }
+  const marketConfig = { ...config, marketId };
   const agents = loadAgentAccounts();
-  const rule = NOVEMBER_2026_CPI;
+  const rule = gameMarket.rule;
   const releaseAt = new Date(rule.releaseAt);
   const status = windowStatus(new Date(), releaseAt);
   if (status === "too_late" || status === "hard_stop" || status === "released") {
@@ -201,18 +199,13 @@ async function main(): Promise<void> {
 
   const game = `g${Date.now().toString(36)}`;
   const forecastId = `${rule.series}:${rule.referenceMonth}:${rule.kalshiTicker}`;
-  console.log(`Game ${game}: ${agents.length} agents, ${rounds} rounds on ${config.marketContractId}#${config.marketId}`);
+  console.log(`Game ${game}: ${agents.length} agents, ${rounds} rounds on ${config.marketContractId}#${marketId}`);
   console.log(`  ${rule.question}`);
 
-  const [history, indicators] = await Promise.all([fetchHistory(rule), fetchLeadingIndicators(rule)]);
-  let consensus = await fetchConsensusPrice(rule);
-  const prior = computePrior(rule, {
-    marketPrice: consensus.price,
-    history,
-    marketWeight: MARKET_WEIGHT,
-    event: eventFor(rule),
-  });
-  console.log(`  Outside markets ${pct(consensus.price)}, base rate ${pct(prior.baseRate)}, nowcast ${indicators.cpiNowcast ?? "n/a"}`);
+  const [evidence, firstConsensus] = await Promise.all([gameMarket.loadEvidence(), fetchConsensusPrice(rule)]);
+  let consensus = firstConsensus;
+  console.log(`  Outside markets ${pct(consensus.price)}`);
+  for (const line of [...evidence.history, ...evidence.forward]) console.log(`  ${line}`);
 
   const states: AgentState[] = agents.map((agent) => ({ agent, spentHbar: 0, yesTinybars: 0n, noTinybars: 0n }));
   const bets: BetRecord[] = [];
@@ -223,12 +216,12 @@ async function main(): Promise<void> {
     } catch (error) {
       console.warn(`  outside prices unavailable this round, reusing last: ${(error as Error).message}`);
     }
-    const opening = await readMarket(config);
+    const opening = await readMarket(marketConfig);
     console.log("");
     console.log(`Round ${round}: pool YES ${pct(opening.yesPrice)} (${tinybarsToHbar(opening.yesPool)} / ${tinybarsToHbar(opening.noPool)} HBAR), outside ${pct(consensus.price)}`);
 
     const forecasts = await Promise.allSettled(
-      states.map((state) => askAgent(state, agentPrompt(state, round, consensus, prior, indicators, opening, bets))),
+      states.map((state) => askAgent(state, agentPrompt(state, round, gameMarket, consensus, evidence, opening, bets))),
     );
 
     // Rotate who bets first so no agent always gets the best price.
@@ -243,7 +236,7 @@ async function main(): Promise<void> {
       const { probability, reasoning } = forecast.value;
       state.lastProbability = probability;
       state.lastReasoning = reasoning;
-      const [market, balanceHbar] = await Promise.all([readMarket(config), accountBalanceHbar(state.agent.accountId)]);
+      const [market, balanceHbar] = await Promise.all([readMarket(marketConfig), accountBalanceHbar(state.agent.accountId)]);
       const sized = sizeBet(state, probability, market, balanceHbar);
 
       const base = {
@@ -281,6 +274,7 @@ async function main(): Promise<void> {
           "parimutuel",
           { side: sized.side, stakeTinybars: hbarToTinybars(sized.stakeHbar) },
           { accountId: state.agent.accountId, privateKey: state.agent.privateKey },
+          Number(marketId),
         );
         state.spentHbar += sized.stakeHbar;
         if (sized.side === "yes") state.yesTinybars += fill.stakeTinybars;
@@ -309,7 +303,7 @@ async function main(): Promise<void> {
   }
 
   // Swarm decision: stake-weighted forecast, 1 HBAR floor so agents that held still count.
-  const final = await readMarket(config);
+  const final = await readMarket(marketConfig);
   const voters = states.filter((state) => state.lastProbability !== undefined);
   if (voters.length < 3) throw new Error(`Only ${voters.length} agents forecast in the last round; need 3`);
   const weights = voters.map((state) => 1 + state.spentHbar);
@@ -335,7 +329,7 @@ async function main(): Promise<void> {
     const sidePrice = side === "yes" ? polyQuote.price : 1 - polyQuote.price;
     const fraction = quarterKellySize(sideProbability, sidePrice, "yes");
     const usdc = Math.min(POLYMARKET_MAX_USDC, Math.max(1, Math.round(fraction * POLYMARKET_BANKROLL_USDC * 100) / 100));
-    proposal = proposeOrder(side, buckets, rule.polymarketYesSlugs, NOVEMBER_2026_CPI_NO_SLUGS, usdc);
+    proposal = proposeOrder(side, buckets, rule.polymarketYesSlugs, gameMarket.polymarketNoSlugs, usdc);
     orderText = `${side.toUpperCase()} ${usdc} USDC over ${proposal.legs.length} buckets at ${proposal.sidePrice.toFixed(3)}`;
   }
 
@@ -391,7 +385,7 @@ async function main(): Promise<void> {
   }
 
   console.log("");
-  console.log("Positions (payout depends on the Dec 10 BLS first print):");
+  console.log(`Positions (paid out when the market resolves after ${rule.releaseAt}):`);
   const pot = final.yesPool + final.noPool;
   for (const state of states) {
     const ifYes = final.yesPool > 0n ? tinybarsToHbar((state.yesTinybars * pot) / final.yesPool) : 0;

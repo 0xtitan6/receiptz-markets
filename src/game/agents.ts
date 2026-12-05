@@ -18,19 +18,19 @@ export const GAME_AGENTS: AgentSpec[] = [
     index: 1,
     name: "Tape",
     model: "anthropic/claude-haiku-5-5",
-    lens: "You trust where traders put money. Anchor on the Kalshi and Polymarket prices and move away from them only for strong reasons.",
+    lens: "You trust where traders put money. Anchor on the OUTSIDE MARKETS prices and move away from them only for strong reasons.",
   },
   {
     index: 2,
     name: "Ledger",
     model: "openai/gpt-5-nano",
-    lens: "You trust history. Anchor on the BLS base rate of prints like this one and treat market prices as noisy.",
+    lens: "You trust history and hard data. Anchor on the HISTORY section and treat market prices as noisy.",
   },
   {
     index: 3,
     name: "Nowcast",
     model: "google/gemini-2.5-flash-lite",
-    lens: "You trust the Cleveland Fed inflation nowcast most. Ask how far the nowcast sits from the -0.2% threshold and how often a print misses the nowcast by that much.",
+    lens: "You trust the FORWARD-LOOKING section most: nowcasts and what markets expect for the step before this one. Ask how far they point from the resolution threshold.",
   },
   {
     index: 4,

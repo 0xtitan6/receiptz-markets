@@ -168,11 +168,15 @@ export async function executeTrade(
   order: TradeOrder,
   /** Trade from this account instead of the operator (game agents). */
   as?: { accountId: string; privateKey: string },
+  /** Market id inside the contract; defaults to MARKET_ID. */
+  marketIdOverride?: number,
 ): Promise<TradeFill> {
   if (venue !== "parimutuel") throw new Error(`Trade venue ${venue} is not supported`);
   if (order.stakeTinybars <= 0n) throw new Error("Stake must be positive");
   const config = loadConfig();
-  const { contractId, marketId } = marketIds(config);
+  const { contractId, marketId } = marketIds(
+    marketIdOverride === undefined ? config : { ...config, marketId: String(marketIdOverride) },
+  );
   const client = hederaClient(
     as ? { ...config, hederaAccountId: as.accountId, hederaPrivateKey: as.privateKey } : config,
   );

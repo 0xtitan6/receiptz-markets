@@ -1,11 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ContractCreateTransaction, ContractFunctionParameters, ContractId, Hbar } from "@hiero-ledger/sdk";
-import {
-  FIRST_PRINT_CLAUSE,
-  NOVEMBER_2026_CPI,
-  NOVEMBER_2026_CPI_RULE_SECONDARY,
-} from "../contracts/november2026Cpi.js";
+import { gameMarketFromArgs } from "../game/markets.js";
 import { loadConfig, projectRoot, writeEnvValue } from "../config.js";
 import { hederaClient } from "../hedera/client.js";
 import { callMarket, hbarToTinybars, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
@@ -13,7 +9,7 @@ import { callMarket, hbarToTinybars, queryMarket, tinybarsToHbar } from "../hede
 /**
  * Testnet setup for the trade venue.
  *
- *   npm run deploy-market [-- --seed-price 0.5 --seed-hbar 10]
+ *   npm run deploy-market [-- --market cpi|fed --seed-price 0.5 --seed-hbar 10]
  *
  * 1. Deploys solidity/src/ParimutuelMarket.sol (unless MARKET_CONTRACT_ID is already set).
  * 2. Creates the November 2026 CPI market. Close is one minute before the release, like Kalshi.
@@ -70,9 +66,10 @@ async function main(): Promise<void> {
       console.log(`Deployed ${contractId.toString()}  EVM 0x${contractId.toEvmAddress()}`);
     }
 
-    const rule = NOVEMBER_2026_CPI;
+    const market = gameMarketFromArgs();
+    const rule = market.rule;
     const closeTime = Math.floor(new Date(rule.releaseAt).getTime() / 1000) - 60;
-    const rules = [rule.rawRule, NOVEMBER_2026_CPI_RULE_SECONDARY, FIRST_PRINT_CLAUSE].join(" ");
+    const rules = market.onChainRules;
     const created = await callMarket(
       client,
       contractId,
@@ -81,7 +78,7 @@ async function main(): Promise<void> {
     );
     const marketId = Number(created.uint256Result);
     if (!Number.isInteger(marketId) || marketId <= 0) throw new Error("createMarket returned no market id");
-    writeEnvValue("MARKET_ID", String(marketId));
+    writeEnvValue(market.marketIdEnv, String(marketId));
     console.log(`Created market ${marketId} (${created.transactionId})`);
 
     if (seedHbar > 0) {
@@ -95,7 +92,7 @@ async function main(): Promise<void> {
     const state = await queryMarket(client, contractId, marketId);
     console.log(`Opening YES price ${(state.yesPrice * 100).toFixed(1)}%, closes ${state.closeTime.toISOString()}`);
     console.log(`HashScan https://hashscan.io/testnet/contract/${contractId.toString()}`);
-    console.log("Wrote MARKET_CONTRACT_ID and MARKET_ID into .env");
+    console.log(`Wrote MARKET_CONTRACT_ID and ${market.marketIdEnv} into .env`);
   } finally {
     client.close();
   }

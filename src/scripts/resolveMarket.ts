@@ -3,11 +3,12 @@ import { loadConfig } from "../config.js";
 import { hederaClient } from "../hedera/client.js";
 import { callMarket, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
 import { loadAgentAccounts } from "../game/agents.js";
+import { gameMarketFromArgs } from "../game/markets.js";
 
 /**
  * Owner resolves the market after the close, then the operator redeems.
  *
- *   npm run resolve-market -- yes|no|void
+ *   npm run resolve-market -- yes|no|void [--market cpi|fed]
  *
  * Resolve from the BLS first print only (see the rules string stored on chain).
  */
@@ -19,9 +20,11 @@ async function main(): Promise<void> {
   const code = OUTCOME_CODES[arg as keyof typeof OUTCOME_CODES];
 
   const config = loadConfig();
-  if (!config.marketContractId || !config.marketId) throw new Error("MARKET_CONTRACT_ID and MARKET_ID are required");
+  const market = gameMarketFromArgs();
+  const marketIdRaw = (process.env[market.marketIdEnv] ?? "").trim();
+  if (!config.marketContractId || !marketIdRaw) throw new Error(`MARKET_CONTRACT_ID and ${market.marketIdEnv} are required`);
   const contractId = ContractId.fromString(config.marketContractId);
-  const marketId = Number(config.marketId);
+  const marketId = Number(marketIdRaw);
   const client = hederaClient(config);
   try {
     const before = await queryMarket(client, contractId, marketId);

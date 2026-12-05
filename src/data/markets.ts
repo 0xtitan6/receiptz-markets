@@ -26,6 +26,11 @@ function midpoint(bid: number, ask: number): number {
   return mid;
 }
 
+/** Kalshi YES midpoint for any ticker. Read only. */
+export async function fetchKalshiMidpoint(ticker: string): Promise<number> {
+  return (await fetchKalshi(ticker)).price;
+}
+
 async function fetchKalshi(ticker: string): Promise<MarketQuote> {
   const response = await fetch(`${KALSHI}/markets/${encodeURIComponent(ticker)}`, {
     signal: AbortSignal.timeout(30_000),
