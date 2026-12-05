@@ -1,5 +1,5 @@
 import { AccountCreateTransaction, Hbar, PrivateKey } from "@hiero-ledger/sdk";
-import { loadConfig, writeEnvValue } from "../config.js";
+import { errorText, loadConfig, writeEnvValue } from "../config.js";
 import { GAME_AGENTS, agentEnvNames, currentSeason } from "../game/agents.js";
 import { hederaClient } from "../hedera/client.js";
 
@@ -70,6 +70,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });

@@ -6,7 +6,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
-### On-chain so far (Hedera testnet, as of Dec 5, 2026)
+### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#322)
 
 | | |
 |---|---|
@@ -56,6 +56,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | Unemployment game `gmxas43wm` (Dec 5, 2026), market 4, new | **Contrarian retired in round 2** at 1.20 HBAR after paying its fees (HCS #238), leaving Tape alone. Tape bought NO five times (1.53 HBAR in all), moving the pool from 50% to 43.4% toward the outside 40%. With one active agent there was no swarm decision. HCS #233–#245. |
 | **Season 2**, Fed game `gmxas9cvy` (Dec 5, 2026), market 2 | Four new agents, 10 HBAR each. 13 trades: Nowcast (65–95%) and Ledger (58–65%) bought YES, Contrarian (50–52%) bought NO, and Tape (55%, matching the outside price) held every round. The pool moved from 52.1% to 56.4%. Swarm 59.6% vs Polymarket 53.5%: edge 6.1 pts vs a 17.4 pt gate, so **pass**. HCS #246–#279. |
 | **Season 2**, Fed game `gmxazfkzv` (Dec 5, 2026), first game with memory and published reasoning | Each agent started from its own HCS record (e.g. Nowcast: "5 bets, 3.22 HBAR, already hold YES 3.22 HBAR on this market"). 16 trades: Nowcast (72–85%) and Ledger (60–62%) kept buying YES, Contrarian (48–51%) bought NO every round, Tape (55%) held. Full reasoning for all 20 forecasts is in [`games/gmxazfkzv.json`](games/gmxazfkzv.json); `npm run verify-reasoning` checks every text against its HCS hash (20/20). Swarm 64.2% vs Polymarket 53.5%: edge 10.7 vs a 31.4 pt gate, **pass**. HCS #280–#314. |
+| **Season 2**, payrolls game `gmxb1qxeq` (Dec 5, 2026), 1-round smoke test after the audit fixes | Tape, Ledger and Contrarian bought NO (0.1, 0.4, 0.13 HBAR); each fill priced against the pool including the previous bet (48.5% → 46.7% → 46.2%), confirming the stale-pool fix. Nowcast held at 49%. Swarm 42.0% vs Polymarket 48.5%, **pass**. HCS #315–#322; reasoning in [`games/gmxb1qxeq.json`](games/gmxb1qxeq.json). |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -237,7 +238,9 @@ Only the **statistical prior** is backtested. LLM forecasts can't be fairly back
 - **Jury:** models from different labs (Claude, GPT, Gemini, Grok) run through NEAR AI's Incognito tier, which provides gateway-level signatures.
 - **Committed forecast:** written by `z-ai/glm-5.3-flash` running in a TEE, which provides a model-level signature. This call uses `stream: false`, because in testing only non-streamed GLM calls received model-level signatures.
 - **Why not a TEE-only jury?** The available attested models share one operator and fleet, so they wouldn't be independent jurors.
-- **What's signed:** `model_id : sha256(request) : sha256(response)`. Those hashes go into the HCS message, not the full text.
+- **What's signed:** `model_id : sha256(request) : sha256(response)`, as an EIP-191 ECDSA signature. Those hashes go into the HCS message, not the full text.
+- **Verified locally, not taken on trust.** For every model call, the code recovers the signer from the signature and requires it to equal the signing address. For the committer, that address must also be the key in NEAR AI's attestation report for the model. From now on the recovered `signer` is also logged to HCS.
+- **Anyone can check it from HCS:** `npm run verify-signatures -- --expect 0x3b753B4406613C5E70ae640508632b600424fA0c`. The demo forecast (HCS #1) recovers to `0x3b75…fA0c`, the signing address in NEAR AI's attestation report for `z-ai/glm-5.3-flash` on Dec 5, 2026. A unit test pins this.
 - **Cost:** `glm-5.3-flash` is $0.08 in / $0.50 out per million tokens, so a forecast costs well under a cent.
 
 ---
@@ -311,7 +314,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 49 TypeScript unit tests (node:test), no network
+npm run test:unit           # 59 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -329,6 +332,7 @@ npm run deploy-market -- --market unemployment
 npm run game:payrolls                   # December payrolls above +75k (market 3)
 npm run game:unemployment               # December unemployment above 4.0% (market 4)
 npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
+npm run verify-signatures [-- --expect 0x...]   # recover each HCS forecast's signer from its signature
 npm run resolve-market -- yes|no|void [--market fed|payrolls|unemployment]   # after the release
 ```
 
@@ -365,9 +369,9 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **76 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **86 tests**, none of which touch the network or spend HBAR:
 
-- **49 TypeScript unit tests** (`test/*.test.ts`) cover:
+- **59 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, secret redaction, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
   - the game's `sizeBet`: reserve, game budget, price-impact holds;
@@ -397,6 +401,15 @@ Also planned:
   - BLS rounding rounded negative halves toward zero.
   - Unit tests also caught stakes flooring one cent low from float error.
 
+**Second review (Dec 5, 2026), security and data handling. Fixed:**
+- Model signatures are now verified cryptographically. Before, the code only matched strings.
+- `.env` writes are owner-only (0600) and validate the variable name.
+- API keys and private keys are removed from every top-level error message.
+- An agent's past reasoning goes back into its prompt only as stripped, quoted data.
+- The demo-trade check scans oldest-first and stops at the first match. If the topic is too long to scan, it refuses rather than allowing a second demo trade.
+
+The rest is documented under [Trust model](#trust-model-what-is-and-isnt-proven).
+
 **Known limitations, not fixed.** The deployed contract is verified on HashScan, so changing its source would break that match.
 
 - **The owner is trusted.** The owner resolves every market, with no timeout and no dispute window. If the owner key is lost, open stakes are locked.
@@ -406,6 +419,32 @@ Also planned:
 - **Payouts only go to the caller.** `redeem` always pays `msg.sender`, and rounding dust (under 1 tinybar per winner) stays in the contract.
 
 A v2 contract would add a permissionless Void after a grace period, two-step ownership, `redeemTo`, and an outside oracle or multisig for resolution.
+
+---
+
+## Trust model: what is and isn't proven
+
+What a skeptic can check without trusting us:
+
+| Claim | How it's checked |
+|---|---|
+| A forecast existed before the release | HCS consensus timestamp on the `forecast` or `bet` message |
+| The committed number came from the attested TEE model | ECDSA signature over `model:requestHash:responseHash` recovers to the attested key (`npm run verify-signatures`) |
+| Agents' reasoning wasn't edited after the fact | `games/*.json` text hashes to the `reasoningHash` on HCS (`npm run verify-reasoning`) |
+| Every bet was committed before it was placed, and every refusal logged | `bet` → transaction → `trade`, or `pass` with a reason, in HCS order |
+| Who bet what | Each agent signs its own `buy` from its own account on HashScan |
+
+What is **not** proven, stated plainly:
+
+- **The TEE attests the final number, not the work.** The data fetching, the prior and the four-model jury run outside the TEE. Jury models run on NEAR's Incognito tier, which has gateway signatures, not TEE ones. The TEE model is given the jury's probability and must return it within 0.01. So the attestation proves which model signed the committed number, not that the inputs or the jury were computed faithfully. Moving the aggregation into the attested call is future work.
+- **No Intel TDX quote verification.** We trust that the attestation report's signing address belongs to a TEE. We don't verify the hardware quote chain ourselves.
+- **One host holds every key.** The operator key and all agent keys live in one `.env` file on one machine (owner-only, 0600). The agents have their own accounts but not independent custody. That's fine for testnet; real funds would need a separate signer per agent.
+- **The owner resolves markets.** There is no oracle, dispute window or timeout, and the owner could bet and then resolve. See "Known limitations" above.
+- **Bets have no slippage limit.** Agents size against the mirror node's pool state, which lags consensus by a few seconds; the game waits for it to catch up after each bet. `buy` has no maximum-price argument, so a bet that lands in the same moment as another can fill at a different price. Reading live state through a contract query would cost about 0.28 HBAR per read.
+- **Parimutuel sizing is approximate.** Kelly sizing treats the price right after a bet as final. In a parimutuel pool, later bets change everyone's payout, and there's no way to sell, so early bettors can't rebalance.
+- **Base rates use revised data.** Kalshi and our markets resolve on the first print, but history comes from current BLS and FRED values, which include later revisions. This adds a slight revision bias. First-print history from ALFRED is on the roadmap.
+- **The single-forecast pipeline covers CPI only.** `npm run forecast` (parser, prior, jury, committer) handles the November CPI contract. Fed, payrolls and unemployment exist only in the agent game.
+- **API responses aren't schema-checked.** Kalshi, Polymarket, FRED and mirror-node responses are parsed with type assertions, without schema validation. An agent's earlier note goes back into its prompt only after its hash matches HCS, and only as stripped, quoted data.
 
 ---
 

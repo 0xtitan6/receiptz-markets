@@ -1,3 +1,4 @@
+import { errorText } from "../config.js";
 import { sha256 } from "../hash.js";
 import { readTopic } from "../hedera/mirror.js";
 import { readGameRecords } from "../game/reasoning.js";
@@ -50,6 +51,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });

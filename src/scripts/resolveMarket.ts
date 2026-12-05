@@ -1,5 +1,5 @@
 import { ContractFunctionParameters, ContractId } from "@hiero-ledger/sdk";
-import { loadConfig } from "../config.js";
+import { errorText, loadConfig } from "../config.js";
 import { hederaClient } from "../hedera/client.js";
 import { callMarket, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
 import { loadAgentAccounts, loadPastSeasonAccounts } from "../game/agents.js";
@@ -77,6 +77,6 @@ async function redeemFor(
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(errorText(error));
   process.exit(1);
 });
