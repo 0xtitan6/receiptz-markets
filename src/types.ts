@@ -139,7 +139,7 @@ export interface TradeDecision {
   reason: string;
 }
 
-export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score";
+export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "bet" | "decision" | "polymarket";
 
 /**
  * Audit-log payload. Keep it under 1,024 bytes per HCS chunk.
@@ -180,6 +180,16 @@ export interface HcsLogMessage {
   market?: string;
   /** True when the run bypassed the trade window with --demo. */
   demo?: boolean;
+  /** Game: run id, round number and the agent that acted. */
+  game?: string;
+  round?: number;
+  /** sha256 of the agent's reasoning text. The text stays off HCS. */
+  reasoningHash?: string;
+  agent?: string;
+  /** Game decision: stake-weighted swarm probability and the agents' spread. */
+  swarmProbability?: number;
+  /** Proposed Polymarket order, short form, e.g. "YES 3 USDC over 3 buckets". */
+  order?: string;
 }
 
 export interface Score {

@@ -16,6 +16,8 @@
     "verify-market": "tsx src/scripts/verifyMarket.ts",
     "resolve-market": "tsx src/scripts/resolveMarket.ts",
     "log": "tsx src/scripts/log.ts",
+    "create-agents": "tsx src/scripts/createAgents.ts",
+    "game": "tsx src/game/run.ts",
     "test:contracts": "forge test",
     "typecheck": "tsc --noEmit"
   },

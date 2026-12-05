@@ -131,12 +131,19 @@ export async function readMarket(config: Config = loadConfig()): Promise<MarketS
  * Buy one side of the parimutuel with HBAR from the operator account.
  * Waits for the receipt and the record. Throws unless the status is SUCCESS.
  */
-export async function executeTrade(venue: TradeVenue, order: TradeOrder): Promise<TradeFill> {
+export async function executeTrade(
+  venue: TradeVenue,
+  order: TradeOrder,
+  /** Trade from this account instead of the operator (game agents). */
+  as?: { accountId: string; privateKey: string },
+): Promise<TradeFill> {
   if (venue !== "parimutuel") throw new Error(`Trade venue ${venue} is not supported`);
   if (order.stakeTinybars <= 0n) throw new Error("Stake must be positive");
   const config = loadConfig();
   const { contractId, marketId } = marketIds(config);
-  const client = hederaClient(config);
+  const client = hederaClient(
+    as ? { ...config, hederaAccountId: as.accountId, hederaPrivateKey: as.privateKey } : config,
+  );
   try {
     const before = await queryMarket(client, contractId, marketId);
     if (before.outcome !== "unresolved") throw new Error(`Market ${marketId} is already ${before.outcome}`);

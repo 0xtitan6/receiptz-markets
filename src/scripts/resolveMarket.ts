@@ -2,6 +2,7 @@ import { ContractFunctionParameters, ContractId } from "@hiero-ledger/sdk";
 import { loadConfig } from "../config.js";
 import { hederaClient } from "../hedera/client.js";
 import { callMarket, queryMarket, tinybarsToHbar } from "../hedera/trade.js";
+import { loadAgentAccounts } from "../game/agents.js";
 
 /**
  * Owner resolves the market after the close, then the operator redeems.
@@ -35,19 +36,39 @@ async function main(): Promise<void> {
     }
     const after = await queryMarket(client, contractId, marketId);
     console.log(`Outcome ${after.outcome}`);
-    try {
-      const redeemed = await callMarket(
-        client,
-        contractId,
-        "redeem",
-        new ContractFunctionParameters().addUint256(marketId),
-      );
-      console.log(`Redeemed ${tinybarsToHbar(redeemed.uint256Result)} HBAR (${redeemed.transactionId})`);
-    } catch (error) {
-      console.log(`Nothing redeemed: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    await redeemFor("operator", client, contractId, marketId);
   } finally {
     client.close();
+  }
+
+  // Game agents redeem from their own accounts.
+  let agents: ReturnType<typeof loadAgentAccounts> = [];
+  try {
+    agents = loadAgentAccounts();
+  } catch {
+    agents = [];
+  }
+  for (const agent of agents) {
+    const agentClient = hederaClient({ ...config, hederaAccountId: agent.accountId, hederaPrivateKey: agent.privateKey });
+    try {
+      await redeemFor(`${agent.name} ${agent.accountId}`, agentClient, contractId, marketId);
+    } finally {
+      agentClient.close();
+    }
+  }
+}
+
+async function redeemFor(
+  label: string,
+  client: ReturnType<typeof hederaClient>,
+  contractId: ContractId,
+  marketId: number,
+): Promise<void> {
+  try {
+    const redeemed = await callMarket(client, contractId, "redeem", new ContractFunctionParameters().addUint256(marketId));
+    console.log(`${label}: redeemed ${tinybarsToHbar(redeemed.uint256Result)} HBAR (${redeemed.transactionId})`);
+  } catch (error) {
+    console.log(`${label}: nothing redeemed (${error instanceof Error ? error.message : String(error)})`);
   }
 }
 

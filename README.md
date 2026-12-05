@@ -19,6 +19,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | HCS log: `forecast` message, then the trade, then a `trade` (or `pass`) message citing the forecast's sequence number | **Ships** |
 | Trade venue: `ParimutuelMarket` (Solidity, Hedera EVM testnet, HBAR) | **Ships.** See [Trade venue](#trade-venue) |
 | `npm run log` (reads the topic back from the mirror node) | **Ships** |
+| Agent game: 4 agents with their own Hedera accounts bet against each other; swarm decision gates a Polymarket order proposal with human approval | **Ships** (Polymarket order placement itself is planned) |
 | Post-release Brier score | Function ships; not yet written to HCS |
 | Closing line value, HCS-14 agent identity, labor-market contracts, Hedera Agent Kit | **Planned** |
 
@@ -29,6 +30,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599), market 1 |
 | HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
 | First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
+| Agent game `gmxaomh22` (Dec 5, 2026) | 5 rounds, 18 agent trades from 4 agent accounts ([Tape](https://hashscan.io/testnet/account/0.0.11749114), [Ledger](https://hashscan.io/testnet/account/0.0.11749115), [Nowcast](https://hashscan.io/testnet/account/0.0.11749116), [Contrarian](https://hashscan.io/testnet/account/0.0.11749117)), HCS #3–#39. Swarm 88.7% vs Polymarket 68.2%: edge 20.5 pts did not clear the 31.8 pt gate (29 pt agent spread), so the decision was **pass** and no Polymarket order was proposed. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -93,6 +95,35 @@ Every decision is logged on HCS, **including the decision not to trade.**
 | **Trade gate and sizing** | Decides whether to trade and how much |
 | **Hedera layer** | HCS audit log, on-chain trade execution, HCS-14 agent identity |
 | **Scorer** | Captures the first-print number at release, then scores the forecast |
+
+---
+
+## Agent game: four agents trade against each other
+
+`npm run game` turns the market into a contest. Four agents, each with **its own Hedera testnet account** and a 10 HBAR bankroll, bet against each other on the CPI market for several rounds. Then the swarm's view decides whether to trade on Polymarket.
+
+| Agent | Model (NEAR AI) | Lens |
+|---|---|---|
+| Tape | `anthropic/claude-haiku-5-5` | Trusts the Kalshi and Polymarket prices |
+| Ledger | `openai/gpt-5-nano` | Trusts the BLS base rate |
+| Nowcast | `google/gemini-2.5-flash-lite` | Trusts the Cleveland Fed nowcast |
+| Contrarian | `x-ai/grok-4.6` | Looks for crowded trades in the pool |
+
+**Each round (about 2 minutes):**
+1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
+2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet (quarter Kelly on the fill price, at most 1 HBAR per bet and 8 HBAR per game).
+3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`.
+4. Each bet moves the pool, so the next agent faces a new price. Agents that disagree end up on opposite sides.
+
+**After the last round:**
+- The swarm forecast is the stake-weighted average of the agents' last probabilities.
+- It's compared with Polymarket's price through the same gate (fee, slippage, margin, agent disagreement). The result is written to HCS (`decision`).
+- If the edge clears the gate, the program proposes a Polymarket order: YES on each bucket of the chosen side, in proportion to its price. **A human must type `yes` to approve it.** The answer is logged (`polymarket`).
+- **No real-money Polymarket order is placed by this code yet.** An approved order is logged as approved but not placed until a Polymarket wallet integration is added.
+
+Winners are paid when the market resolves from the BLS first print on Dec 10 (`npm run resolve-market -- yes|no` redeems for the operator and every agent).
+
+Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`).
 
 ---
 
@@ -211,6 +242,7 @@ cp .env.example .env
 # HCS_TOPIC_ID=        written by npm run create-topic
 # MARKET_CONTRACT_ID=  written by npm run deploy-market
 # MARKET_ID=           written by npm run deploy-market
+# AGENT_1_ID..AGENT_4_KEY  written by npm run create-agents
 ```
 
 ### Run
@@ -225,6 +257,8 @@ npm run deploy-market       # once: deploy, create market, seed pools
 npm run verify-market       # verify the source on HashScan
 npm run forecast            # one pre-release pass
 npm run log                 # read the HCS log back from the mirror node
+npm run create-agents       # once: four funded agent accounts
+npm run game -- --rounds 5  # agents trade against each other, then the swarm decision
 npm run resolve-market -- yes|no|void   # after the BLS first print
 ```
 
