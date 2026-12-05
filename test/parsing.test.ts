@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { cpiYearOverYear, parseFredCsv } from "../src/game/markets.js";
+import { proposeOrder, type Bucket } from "../src/game/polymarket.js";
+import { asProbability, parseJsonObject } from "../src/json.js";
+
+describe("parseFredCsv", () => {
+  it("drops empty and '.' cells instead of reading them as 0", () => {
+    const rows = parseFredCsv("observation_date,CPIAUCSL\n2025-09-01,324.1\n2025-10-01,\n2025-11-01,.\n2025-12-01,325.0\n");
+    assert.deepEqual(rows.map((r) => r.date), ["2025-09-01", "2025-12-01"]);
+    assert.ok(rows.every((r) => r.value > 0));
+  });
+  it("handles a trailing carriage return", () => {
+    assert.equal(parseFredCsv("d,v\r\n2026-01-01,4.1\r\n")[0]?.value, 4.1);
+  });
+});
+
+describe("cpiYearOverYear", () => {
+  it("uses the latest month with a value 12 months earlier (the shutdown gap case)", () => {
+    // October 2025 is missing, so October 2026 has no base and September 2026 is used.
+    const rows = [
+      { date: "2025-09-01", value: 100 },
+      { date: "2025-11-01", value: 101 },
+      { date: "2026-09-01", value: 103.72 },
+      { date: "2026-10-01", value: 104 },
+    ];
+    const yoy = cpiYearOverYear(rows);
+    assert.equal(yoy?.month, "2026-09");
+    assert.ok(Math.abs((yoy?.percent ?? 0) - 3.72) < 1e-9);
+    assert.ok(Number.isFinite(yoy?.percent));
+  });
+  it("returns undefined with under a year of data", () => {
+    assert.equal(cpiYearOverYear([{ date: "2026-01-01", value: 1 }]), undefined);
+  });
+});
+
+describe("parseJsonObject (LLM replies)", () => {
+  it("reads plain JSON, fenced JSON and JSON with chatter around it", () => {
+    assert.equal(parseJsonObject('{"probability": 0.6}').probability, 0.6);
+    assert.equal(parseJsonObject('```json\n{"probability": 0.6}\n```').probability, 0.6);
+    assert.equal(parseJsonObject('Sure! {"probability": 0.6, "reasoning": "x"} Hope that helps').probability, 0.6);
+  });
+  it("throws on no JSON, broken JSON or an array", () => {
+    assert.throws(() => parseJsonObject("I think 60%"));
+    assert.throws(() => parseJsonObject('{"probability": }'));
+    assert.throws(() => parseJsonObject("[1, 2]"));
+  });
+  it("asProbability accepts numbers and numeric strings strictly inside (0, 1)", () => {
+    assert.equal(asProbability("0.25"), 0.25);
+    assert.throws(() => asProbability(0));
+    assert.throws(() => asProbability(1));
+    assert.throws(() => asProbability("sixty"));
+  });
+});
+
+describe("proposeOrder (Polymarket proposal, never placed)", () => {
+  const buckets = new Map<string, Bucket>([
+    ["a", { slug: "a", price: 0.3 }],
+    ["b", { slug: "b", price: 0.1 }],
+    ["c", { slug: "c", price: 0.005 }],
+    ["d", { slug: "d", price: 0.6 }],
+  ]);
+  it("splits the order across the side's buckets in proportion to price", () => {
+    const order = proposeOrder("yes", buckets, ["a", "b"], ["d"], 4);
+    assert.equal(order.sidePrice, 0.4);
+    assert.deepEqual(order.legs.map((l) => [l.slug, l.usdc]), [["a", 3], ["b", 1]]);
+  });
+  it("skips buckets under 1 cent and unknown slugs", () => {
+    const order = proposeOrder("yes", buckets, ["a", "c", "zzz"], ["d"], 2);
+    assert.deepEqual(order.legs.map((l) => l.slug), ["a"]);
+  });
+  it("throws when the side has nothing to buy", () => {
+    assert.throws(() => proposeOrder("no", buckets, ["a"], ["c"], 2));
+  });
+});

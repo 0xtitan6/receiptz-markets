@@ -33,8 +33,9 @@ export function usableHistory(observations: Observation[]): Observation[] {
 }
 
 /** Round half away from negative infinity, to one decimal. Matches a one-decimal print. */
+/** Round to one decimal, halves away from zero like published BLS figures (−0.15 → −0.2, not −0.1). */
 export function roundTenth(value: number): number {
-  return Math.round(value * 10) / 10;
+  return (Math.sign(value) * Math.round(Math.abs(value) * 10)) / 10;
 }
 
 function blsPeriod(point: BlsPoint): string | undefined {

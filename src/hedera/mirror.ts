@@ -49,6 +49,7 @@ export async function readTopic(topicId: string, limit = 100): Promise<TopicEntr
 
 /** True when the topic already holds a trade made with --demo. The demo bypass is good for one trade. */
 export async function demoTradeUsed(topicId: string): Promise<boolean> {
-  const entries = await readTopic(topicId, 1000);
+  // Read the whole topic: the demo trade is near the start and must never scroll out of view.
+  const entries = await readTopic(topicId, Number.MAX_SAFE_INTEGER);
   return entries.some((entry) => entry.message?.kind === "trade" && entry.message.demo === true);
 }

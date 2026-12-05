@@ -1,3 +1,5 @@
+> **This is the original hackathon handoff brief, kept for history.** Most of what it lists has since been built, and some plans changed (for example, the trade venue is our own `ParimutuelMarket` on Hedera, and the agent game was added). For what ships today, see the [README](README.md): its Status table, the "Live on Hedera testnet" table and "Testing and audit".
+
 # Handoff: Receiptz Markets, next steps
 
 Context for Claude Code. Repo: https://github.com/naligant/receiptz-markets. The working code is on the `Prajeeth` branch; `main` has only the README. ETHGlobal Agentic Markets, start-from-scratch track, targeting Hedera's Smartest DeFi Agent prize.

@@ -1,3 +1,5 @@
+import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../hedera/trade.js";
+
 /**
  * Per-agent guardrails. Bets are sized on the agent's real balance, so an agent
  * that loses bets less and an agent that wins bets more. With every agent on
@@ -49,6 +51,45 @@ export function kellyStakeHbar(
   if (fullKelly <= 0) return 0;
   const fraction = Math.min(fullKelly * GAME_LIMITS.kellyFraction, GAME_LIMITS.maxBetFraction);
   const stake = Math.min(fraction * availableHbar, gameRoomHbar, GAME_LIMITS.maxBetHbar);
-  return Math.floor(stake * 100) / 100;
+  // The epsilon keeps float error (0.49999999…) from flooring a whole cent away.
+  return Math.floor(stake * 100 + 1e-9) / 100;
 }
 
+
+/** The part of an agent's game state that sizing reads and updates. */
+export interface BudgetState {
+  spentHbar: number;
+  /** Most this agent may stake in this game, fixed from its balance on its first sizing. */
+  gameBudgetHbar?: number;
+}
+
+/** Side and stake for one agent against the live pool, or a reason to hold. */
+export function sizeBet(
+  state: BudgetState,
+  probability: number,
+  market: MarketState,
+  balanceHbar: number,
+): { side: "yes" | "no"; stakeHbar: number; edge: number } | { hold: string; edge: number } {
+  const edge = probability - market.yesPrice;
+  if (Math.abs(edge) <= GAME_LIMITS.minEdge) return { hold: "edge below 3 points", edge };
+  const side = edge > 0 ? "yes" : "no";
+  const available = balanceHbar - GAME_LIMITS.reserveHbar;
+  if (state.gameBudgetHbar === undefined) state.gameBudgetHbar = Math.max(0, available) * GAME_LIMITS.maxGameFraction;
+  const room = state.gameBudgetHbar - state.spentHbar;
+  if (available < GAME_LIMITS.minBetHbar || room < GAME_LIMITS.minBetHbar) {
+    return { hold: `out of bankroll (${balanceHbar.toFixed(2)} HBAR left)`, edge };
+  }
+  let stake = kellyStakeHbar(probability, market.yesPrice, side, available, room);
+  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR", edge };
+  // Re-size on the price this stake would actually get.
+  const fillYes =
+    side === "yes"
+      ? parimutuelFillPrice(market.yesPool, market.noPool, "yes", hbarToTinybars(stake))
+      : 1 - parimutuelFillPrice(market.yesPool, market.noPool, "no", hbarToTinybars(stake));
+  if (fillYes <= 0 || fillYes >= 1 || (side === "yes" && fillYes >= probability) || (side === "no" && fillYes <= probability)) {
+    return { hold: "price impact eats the edge", edge };
+  }
+  stake = Math.min(stake, kellyStakeHbar(probability, fillYes, side, available, room));
+  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR after price impact", edge };
+  return { side, stakeHbar: stake, edge };
+}

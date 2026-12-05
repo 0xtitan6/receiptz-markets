@@ -197,14 +197,15 @@ export async function executeTrade(
     const receipt = await response.getReceipt(client);
     const status = receipt.status.toString();
     if (status !== "SUCCESS") throw new Error(`buy status ${status}`);
-    const record = await response.getRecord(client);
+    // The buy has settled. A failed record fetch must not turn it into a "failed" trade.
+    const record = await response.getRecord(client).catch(() => undefined);
 
     return {
       venue,
       contractId: contractId.toString(),
       marketId,
       transactionId: response.transactionId.toString(),
-      consensusTimestamp: record.consensusTimestamp.toString(),
+      consensusTimestamp: record?.consensusTimestamp.toString() ?? "unavailable",
       side: order.side,
       stakeTinybars: order.stakeTinybars,
       fillPrice: parimutuelFillPrice(before.yesPool, before.noPool, order.side, order.stakeTinybars),
