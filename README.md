@@ -30,7 +30,7 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 | HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
 | First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
 
-The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`.
+The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
 ---
 

@@ -2,7 +2,11 @@
 
 Context for Claude Code. Repo: https://github.com/naligant/receiptz-markets. The working code is on the `Prajeeth` branch; `main` has only the README. ETHGlobal Agentic Markets, start-from-scratch track, targeting Hedera's Smartest DeFi Agent prize.
 
-## Current state (reviewed Dec 5, 2026)
+## Update, Dec 5, 2026
+
+Tasks 1–8 are done on `feature/0xtitan6`; task 9 is done except the merge into `main`. Deadline confirmed: **Dec 6, noon**. That is before the Dec 8 trade window, so the `--demo` trade (HCS #1 forecast → buy → HCS #2 trade on topic 0.0.11739786, market contract 0.0.11747599) is the submission trade. Still to do: push (needs collaborator access for 0xtitan6), merge into `main`, demo video, resolve the market after the Dec 10 release.
+
+## Original state (reviewed Dec 5, 2026)
 
 * About 1,700 lines of TypeScript. `npm run typecheck` passes; `npm start` prints the offline confirm sheet.
 * Built: BLS CPI history and base rate (24-month half-life, Mar–Dec 2020 excluded); Kalshi and Polymarket price fetch; Cleveland Fed nowcast; log-odds prior blend; 4-model jury via NEAR AI Incognito with capped log-odds adjustments and median; TEE committer (`z-ai/glm-5.3-flash`, `stream: false`) with signature checks against the attested key; trade gate, timing window, quarter-Kelly sizing; HCS topic creation and message submit with receipt and consensus record.
