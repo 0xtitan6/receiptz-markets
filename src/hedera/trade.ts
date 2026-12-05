@@ -117,14 +117,46 @@ async function queryMarket(client: Client, contractId: ContractId, marketId: num
   };
 }
 
+/** getMarket(uint256) selector, from solidity/out methodIdentifiers. */
+const GET_MARKET_SELECTOR = "eb44fdd3";
+const MIRROR = "https://testnet.mirrornode.hedera.com";
+
+/**
+ * Read a market through the mirror node's eth_call endpoint. Free, unlike a
+ * ContractCallQuery (~0.28 testnet HBAR each). The mirror lags consensus by a
+ * few seconds.
+ */
+async function mirrorMarket(contractId: ContractId, marketId: number): Promise<MarketState> {
+  const data = `0x${GET_MARKET_SELECTOR}${marketId.toString(16).padStart(64, "0")}`;
+  const response = await fetch(`${MIRROR}/api/v1/contracts/call`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ to: `0x${contractId.toEvmAddress()}`, data, estimate: false, block: "latest" }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = (await response.json()) as { result?: string; _status?: unknown };
+  if (!response.ok || !body.result) throw new Error(`Mirror contract call ${response.status}: ${JSON.stringify(body).slice(0, 200)}`);
+  const hex = body.result.slice(2);
+  // Static head of (string, string, uint64, uint8, uint256, uint256, uint256): words 2-5.
+  const word = (i: number) => BigInt(`0x${hex.slice(i * 64, (i + 1) * 64)}`);
+  const outcome = OUTCOMES[Number(word(3))];
+  if (!outcome) throw new Error(`Unknown market outcome ${word(3)}`);
+  const yesPool = word(4);
+  const noPool = word(5);
+  return {
+    contractId: contractId.toString(),
+    marketId,
+    closeTime: new Date(Number(word(2)) * 1000),
+    outcome,
+    yesPool,
+    noPool,
+    yesPrice: poolPrice(yesPool, noPool),
+  };
+}
+
 export async function readMarket(config: Config = loadConfig()): Promise<MarketState> {
   const { contractId, marketId } = marketIds(config);
-  const client = hederaClient(config);
-  try {
-    return await queryMarket(client, contractId, marketId);
-  } finally {
-    client.close();
-  }
+  return mirrorMarket(contractId, marketId);
 }
 
 /**
@@ -145,7 +177,7 @@ export async function executeTrade(
     as ? { ...config, hederaAccountId: as.accountId, hederaPrivateKey: as.privateKey } : config,
   );
   try {
-    const before = await queryMarket(client, contractId, marketId);
+    const before = await mirrorMarket(contractId, marketId);
     if (before.outcome !== "unresolved") throw new Error(`Market ${marketId} is already ${before.outcome}`);
     if (before.closeTime.getTime() <= Date.now()) throw new Error(`Market ${marketId} is closed`);
 
@@ -162,7 +194,6 @@ export async function executeTrade(
     const status = receipt.status.toString();
     if (status !== "SUCCESS") throw new Error(`buy status ${status}`);
     const record = await response.getRecord(client);
-    const after = await queryMarket(client, contractId, marketId);
 
     return {
       venue,
@@ -173,7 +204,10 @@ export async function executeTrade(
       side: order.side,
       stakeTinybars: order.stakeTinybars,
       fillPrice: parimutuelFillPrice(before.yesPool, before.noPool, order.side, order.stakeTinybars),
-      yesPriceAfter: after.yesPrice,
+      yesPriceAfter: poolPrice(
+        order.side === "yes" ? before.yesPool + order.stakeTinybars : before.yesPool,
+        order.side === "no" ? before.noPool + order.stakeTinybars : before.noPool,
+      ),
     };
   } finally {
     client.close();

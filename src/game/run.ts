@@ -38,9 +38,12 @@ import { NOVEMBER_2026_CPI_NO_SLUGS, fetchBuckets, proposeOrder } from "./polyma
  * waits for a human yes. No real-money order is placed by this program.
  */
 
-/** Per-agent guardrails. Bankrolls are 10 testnet HBAR; 2 HBAR stays for fees. */
+/** Per-agent guardrails. */
 const GAME_LIMITS = {
+  /** Most an agent stakes in one game. */
   budgetHbar: 8,
+  /** HBAR an agent always keeps for fees; it never bets below this balance. */
+  reserveHbar: 1,
   maxBetHbar: 1,
   minBetHbar: 0.1,
   /** Minimum |forecast − pool price| before an agent bets. */
@@ -69,6 +72,16 @@ interface BetRecord {
   side?: "yes" | "no";
   stakeHbar?: number;
   poolPrice: number;
+}
+
+/** Agent balance from the mirror node (free; lags consensus by a few seconds). */
+async function accountBalanceHbar(accountId: string): Promise<number> {
+  const response = await fetch(`https://testnet.mirrornode.hedera.com/api/v1/accounts/${accountId}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Mirror ${response.status} for ${accountId}`);
+  const body = (await response.json()) as { balance?: { balance?: number } };
+  return (body.balance?.balance ?? 0) / 1e8;
 }
 
 function flag(name: string, fallback: number): number {
@@ -149,11 +162,13 @@ function sizeBet(
   state: AgentState,
   probability: number,
   market: MarketState,
+  balanceHbar: number,
 ): { side: "yes" | "no"; stakeHbar: number; edge: number } | { hold: string; edge: number } {
   const edge = probability - market.yesPrice;
   if (Math.abs(edge) <= GAME_LIMITS.minEdge) return { hold: "edge below 3 points", edge };
   const side = edge > 0 ? "yes" : "no";
-  const budget = GAME_LIMITS.budgetHbar - state.spentHbar;
+  const budget = Math.min(GAME_LIMITS.budgetHbar - state.spentHbar, balanceHbar - GAME_LIMITS.reserveHbar);
+  if (budget < GAME_LIMITS.minBetHbar) return { hold: `out of bankroll (${balanceHbar.toFixed(2)} HBAR left)`, edge };
   const bankroll = GAME_LIMITS.kellyBankrollHbar;
   let stake = Math.min(GAME_LIMITS.maxBetHbar, budget, quarterKellySize(probability, market.yesPrice, side) * bankroll);
   // Re-size on the price this stake would actually get.
@@ -228,8 +243,8 @@ async function main(): Promise<void> {
       const { probability, reasoning } = forecast.value;
       state.lastProbability = probability;
       state.lastReasoning = reasoning;
-      const market = await readMarket(config);
-      const sized = sizeBet(state, probability, market);
+      const [market, balanceHbar] = await Promise.all([readMarket(config), accountBalanceHbar(state.agent.accountId)]);
+      const sized = sizeBet(state, probability, market, balanceHbar);
 
       const base = {
         forecastId,
