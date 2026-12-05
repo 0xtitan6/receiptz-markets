@@ -10,7 +10,6 @@ import { appendHcsLog } from "../hedera/hcs.js";
 import {
   executeTrade,
   hbarToTinybars,
-  parimutuelFillPrice,
   readMarket,
   tinybarsToHbar,
   type MarketState,
@@ -20,12 +19,12 @@ import { completeChat } from "../near/client.js";
 import type { ConsensusPrice } from "../types.js";
 import { currentSeason, loadAgentAccounts, type AgentAccount } from "./agents.js";
 import { gameMarketFromArgs, type GameMarket } from "./markets.js";
-import { GAME_LIMITS, GAME_STAKES, kellyStakeHbar } from "./sizing.js";
+import { GAME_STAKES, sizeBet } from "./sizing.js";
 import { payHbar } from "../hedera/transfer.js";
 import { readTopic } from "../hedera/mirror.js";
 import { agentMemory } from "./memory.js";
 import { writeGameRecord, type GameRecord } from "./reasoning.js";
-import { fetchBuckets, proposeOrder } from "./polymarket.js";
+import { fetchBuckets, proposeOrder, type Bucket } from "./polymarket.js";
 
 /**
  * Agent game on the Hedera prediction market.
@@ -50,7 +49,7 @@ const POLYMARKET_MAX_USDC = 5;
 interface AgentState {
   agent: AgentAccount;
   spentHbar: number;
-  /** Most this agent may stake in this game, fixed from its balance at the start. */
+  /** Most this agent may stake in this game, fixed from its balance when it first sizes a bet. */
   gameBudgetHbar?: number;
   yesTinybars: bigint;
   noTinybars: bigint;
@@ -82,7 +81,18 @@ async function accountBalanceHbar(accountId: string): Promise<number> {
   });
   if (!response.ok) throw new Error(`Mirror ${response.status} for ${accountId}`);
   const body = (await response.json()) as { balance?: { balance?: number } };
-  return (body.balance?.balance ?? 0) / 1e8;
+  // A missing field must not read as 0: that would retire the agent on HCS for good.
+  if (typeof body.balance?.balance !== "number") throw new Error(`Mirror returned no balance for ${accountId}`);
+  return body.balance.balance / 1e8;
+}
+
+/** Wait (up to ~15 s) until the mirror node shows a pot of at least `tinybars`. */
+async function waitForPot(config: Parameters<typeof readMarket>[0], tinybars: bigint): Promise<void> {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const market = await readMarket(config).catch(() => undefined);
+    if (market && market.yesPool + market.noPool >= tinybars) return;
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+  }
 }
 
 function flag(name: string, fallback: number): number {
@@ -155,37 +165,6 @@ async function askAgent(state: AgentState, prompt: string): Promise<{ probabilit
   } catch {
     return await call();
   }
-}
-
-/** Side and stake for one agent against the live pool, or a reason to hold. */
-function sizeBet(
-  state: AgentState,
-  probability: number,
-  market: MarketState,
-  balanceHbar: number,
-): { side: "yes" | "no"; stakeHbar: number; edge: number } | { hold: string; edge: number } {
-  const edge = probability - market.yesPrice;
-  if (Math.abs(edge) <= GAME_LIMITS.minEdge) return { hold: "edge below 3 points", edge };
-  const side = edge > 0 ? "yes" : "no";
-  const available = balanceHbar - GAME_LIMITS.reserveHbar;
-  if (state.gameBudgetHbar === undefined) state.gameBudgetHbar = Math.max(0, available) * GAME_LIMITS.maxGameFraction;
-  const room = state.gameBudgetHbar - state.spentHbar;
-  if (available < GAME_LIMITS.minBetHbar || room < GAME_LIMITS.minBetHbar) {
-    return { hold: `out of bankroll (${balanceHbar.toFixed(2)} HBAR left)`, edge };
-  }
-  let stake = kellyStakeHbar(probability, market.yesPrice, side, available, room);
-  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR", edge };
-  // Re-size on the price this stake would actually get.
-  const fillYes =
-    side === "yes"
-      ? parimutuelFillPrice(market.yesPool, market.noPool, "yes", hbarToTinybars(stake))
-      : 1 - parimutuelFillPrice(market.yesPool, market.noPool, "no", hbarToTinybars(stake));
-  if (fillYes <= 0 || fillYes >= 1 || (side === "yes" && fillYes >= probability) || (side === "no" && fillYes <= probability)) {
-    return { hold: "price impact eats the edge", edge };
-  }
-  stake = Math.min(stake, kellyStakeHbar(probability, fillYes, side, available, room));
-  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR after price impact", edge };
-  return { side, stakeHbar: stake, edge };
 }
 
 async function main(): Promise<void> {
@@ -292,7 +271,14 @@ async function main(): Promise<void> {
       states.map(async (state) => {
         state.feeTxId = undefined;
         if (state.retired) return;
-        const balance = await accountBalanceHbar(state.agent.accountId);
+        let balance: number;
+        try {
+          balance = await accountBalanceHbar(state.agent.accountId);
+        } catch (error) {
+          // A network blip sits the agent out this round; it is not a reason to retire it.
+          console.log(`  ${state.agent.name.padEnd(10)} sits out: ${(error as Error).message.slice(0, 80)}`);
+          return;
+        }
         if (balance < GAME_STAKES.retireFloorHbar) {
           await retire(state, round, balance, `balance ${balance.toFixed(2)} HBAR is below the ${GAME_STAKES.retireFloorHbar} HBAR floor`);
           return;
@@ -375,16 +361,28 @@ async function main(): Promise<void> {
         stakeHbar: sized.stakeHbar,
       });
       recordEntry(state, round, probability, reasoning, commit.sequenceNumber, { side: sized.side, stakeHbar: sized.stakeHbar });
+      let fill: Awaited<ReturnType<typeof executeTrade>>;
       try {
-        const fill = await executeTrade(
+        fill = await executeTrade(
           "parimutuel",
           { side: sized.side, stakeTinybars: hbarToTinybars(sized.stakeHbar) },
           { accountId: state.agent.accountId, privateKey: state.agent.privateKey },
           Number(marketId),
         );
-        state.spentHbar += sized.stakeHbar;
-        if (sized.side === "yes") state.yesTinybars += fill.stakeTinybars;
-        else state.noTinybars += fill.stakeTinybars;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", forecastSeq: commit.sequenceNumber, note: `trade failed: ${reason}`.slice(0, 200) });
+        console.log(`  ${state.agent.name.padEnd(10)} trade failed: ${reason.slice(0, 120)}`);
+        continue;
+      }
+      // The HBAR has moved: record it before anything else can fail.
+      state.spentHbar += sized.stakeHbar;
+      if (sized.side === "yes") state.yesTinybars += fill.stakeTinybars;
+      else state.noTinybars += fill.stakeTinybars;
+      bets.push({ round, agent: state.agent.name, probability, side: sized.side, stakeHbar: sized.stakeHbar, poolPrice: market.yesPrice });
+      // Let the mirror node catch up so the next agent sizes against the pool including this bet.
+      await waitForPot(marketConfig, market.yesPool + market.noPool + fill.stakeTinybars);
+      try {
         await appendHcsLog({
           ...base,
           kind: "trade",
@@ -396,15 +394,13 @@ async function main(): Promise<void> {
           txId: fill.transactionId,
           forecastSeq: commit.sequenceNumber,
         });
-        bets.push({ round, agent: state.agent.name, probability, side: sized.side, stakeHbar: sized.stakeHbar, poolPrice: market.yesPrice });
-        console.log(
-          `  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  buys ${sized.side.toUpperCase()} ${sized.stakeHbar} HBAR at ${pct(fill.fillPrice)} -> pool ${pct(fill.yesPriceAfter)}  (HCS #${commit.sequenceNumber}, ${fill.transactionId})`,
-        );
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", forecastSeq: commit.sequenceNumber, note: `trade failed: ${reason}`.slice(0, 200) });
-        console.log(`  ${state.agent.name.padEnd(10)} trade failed: ${reason.slice(0, 120)}`);
+        // The trade itself succeeded (its bet commit is on HCS); only the fill message is missing.
+        console.warn(`  ${state.agent.name.padEnd(10)} fill not logged to HCS: ${(error as Error).message.slice(0, 100)} (tx ${fill.transactionId})`);
       }
+      console.log(
+        `  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  buys ${sized.side.toUpperCase()} ${sized.stakeHbar} HBAR at ${pct(fill.fillPrice)} -> pool ${pct(fill.yesPriceAfter)}  (HCS #${commit.sequenceNumber}, ${fill.transactionId})`,
+      );
     }
   }
 
@@ -427,10 +423,25 @@ async function main(): Promise<void> {
   const probabilities = voters.map((state) => state.lastProbability ?? 0);
   const disagreement = Math.max(...probabilities) - Math.min(...probabilities);
 
-  const buckets = await fetchBuckets(rule);
+  const buckets = await fetchBuckets(rule).catch(() => new Map<string, Bucket>());
   const polyQuote = consensus.quotes.find((quote) => quote.venue === "polymarket");
   if (!polyQuote) throw new Error("No Polymarket quote");
   const decision = decideTrade(swarm, { ...RUN_GATE, price: polyQuote.price, disagreement });
+  // Polymarket buckets don't sum to 1, so NO is not 1 − YES. Re-check the edge on the side's own bucket prices.
+  if (decision.action === "trade" && decision.side) {
+    const slugs = decision.side === "yes" ? rule.polymarketYesSlugs : gameMarket.polymarketNoSlugs;
+    const cost = slugs.reduce((sum, slug) => sum + (buckets.get(slug)?.price ?? Number.NaN), 0);
+    const sideProbability = decision.side === "yes" ? swarm : 1 - swarm;
+    if (!Number.isFinite(cost) || cost <= 0 || cost >= 1) {
+      Object.assign(decision, { action: "pass", side: undefined, reason: `no complete ${decision.side.toUpperCase()} bucket prices on Polymarket` });
+    } else if (sideProbability - cost <= decision.gate) {
+      Object.assign(decision, {
+        action: "pass",
+        side: undefined,
+        reason: `${decision.side.toUpperCase()} buckets cost ${cost.toFixed(3)}: edge ${((sideProbability - cost) * 100).toFixed(1)} pts is below the gate`,
+      });
+    }
+  }
 
   console.log("");
   console.log(`Swarm forecast ${pct(swarm)} (stake-weighted), spread ${(disagreement * 100).toFixed(1)} pts, pool ${pct(final.yesPrice)}`);
@@ -441,8 +452,9 @@ async function main(): Promise<void> {
   if (decision.action === "trade" && decision.side) {
     const side = decision.side;
     const sideProbability = side === "yes" ? swarm : 1 - swarm;
-    const sidePrice = side === "yes" ? polyQuote.price : 1 - polyQuote.price;
-    const fraction = quarterKellySize(sideProbability, sidePrice, "yes");
+    // Size on what the side's buckets actually cost, not on 1 − YES.
+    const sized = proposeOrder(side, buckets, rule.polymarketYesSlugs, gameMarket.polymarketNoSlugs, 1);
+    const fraction = quarterKellySize(sideProbability, sized.sidePrice, "yes");
     const usdc = Math.min(POLYMARKET_MAX_USDC, Math.max(1, Math.round(fraction * POLYMARKET_BANKROLL_USDC * 100) / 100));
     proposal = proposeOrder(side, buckets, rule.polymarketYesSlugs, gameMarket.polymarketNoSlugs, usdc);
     orderText = `${side.toUpperCase()} ${usdc} USDC over ${proposal.legs.length} buckets at ${proposal.sidePrice.toFixed(3)}`;

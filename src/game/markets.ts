@@ -41,23 +41,40 @@ export interface GameMarket {
   loadEvidence(): Promise<{ history: string[]; forward: string[] }>;
 }
 
+/** Parse a FRED graph CSV. Empty or "." cells are gaps (e.g. October 2025, during the shutdown) and are dropped. */
+export function parseFredCsv(csv: string): Array<{ date: string; value: number }> {
+  return csv
+    .trim()
+    .split("\n")
+    .slice(1)
+    .map((line) => {
+      const [date, raw] = line.split(",");
+      const cell = (raw ?? "").trim();
+      // Number("") would be 0, so gaps must be caught before converting.
+      return { date: (date ?? "").trim(), value: cell !== "" && cell !== "." ? Number(cell) : Number.NaN };
+    })
+    .filter((row) => row.date && Number.isFinite(row.value));
+}
+
+/** Year-over-year change for the latest month whose value 12 months earlier also exists. */
+export function cpiYearOverYear(rows: Array<{ date: string; value: number }>): { month: string; percent: number } | undefined {
+  const byMonth = new Map(rows.map((row) => [row.date.slice(0, 7), row.value]));
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
+    const row = rows[i]!;
+    const year = Number(row.date.slice(0, 4));
+    const base = byMonth.get(`${year - 1}${row.date.slice(4, 7)}`);
+    if (base !== undefined && base > 0) return { month: row.date.slice(0, 7), percent: (row.value / base - 1) * 100 };
+  }
+  return undefined;
+}
+
 async function fredLatest(series: string, count: number): Promise<Array<{ date: string; value: number }>> {
   const response = await fetch(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${series}`, {
     headers: { "User-Agent": "receiptz-markets/0.1" },
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`FRED ${response.status} for ${series}`);
-  const rows = (await response.text())
-    .trim()
-    .split("\n")
-    .slice(1)
-    .map((line) => {
-      const [date, raw] = line.split(",");
-      // Empty cells are gaps (e.g. October 2025, during the shutdown); Number("") would be 0.
-      return { date: date ?? "", value: raw && raw.trim() !== "" && raw.trim() !== "." ? Number(raw) : Number.NaN };
-    })
-    .filter((row) => row.date && Number.isFinite(row.value));
-  return rows.slice(-count);
+  return parseFredCsv(await response.text()).slice(-count);
 }
 
 export const CPI_GAME: GameMarket = {
@@ -113,17 +130,8 @@ export const FED_GAME: GameMarket = {
     if (unrate.length > 0) {
       lines.push(`Unemployment rate, last ${unrate.length} months (FRED UNRATE): ${unrate.map((row) => `${row.date.slice(0, 7)} ${row.value}%`).join(", ")}.`);
     }
-    // Latest month whose value from 12 months earlier also exists.
-    const byMonth = new Map(cpi.map((row) => [row.date.slice(0, 7), row.value]));
-    for (let i = cpi.length - 1; i >= 0; i -= 1) {
-      const row = cpi[i]!;
-      const year = Number(row.date.slice(0, 4));
-      const base = byMonth.get(`${year - 1}${row.date.slice(4, 7)}`);
-      if (base && base > 0) {
-        lines.push(`CPI inflation, year over year to ${row.date.slice(0, 7)} (FRED CPIAUCSL): ${((row.value / base - 1) * 100).toFixed(2)}%.`);
-        break;
-      }
-    }
+    const yoy = cpiYearOverYear(cpi);
+    if (yoy) lines.push(`CPI inflation, year over year to ${yoy.month} (FRED CPIAUCSL): ${yoy.percent.toFixed(2)}%.`);
     return {
       history: lines,
       forward: [

@@ -25,8 +25,14 @@ export function agentMemory(
 
   const games = new Set(mine.map((entry) => entry.message!.game).filter(Boolean));
   const trades = mine.filter((entry) => entry.message!.kind === "trade");
-  const passes = mine.filter((entry) => entry.message!.kind === "pass");
-  const fees = mine.reduce((sum, entry) => sum + (entry.message!.kind === "bet" || entry.message!.kind === "pass" ? entry.message!.feeHbar ?? 0 : 0), 0);
+  const passes = mine.filter((entry) => entry.message!.kind === "pass" && !(entry.message!.note ?? "").startsWith("trade failed"));
+  // One fee per game round, however many messages that round wrote (a failed trade writes bet + pass).
+  const feeRounds = new Map<string, number>();
+  for (const entry of mine) {
+    const m = entry.message!;
+    if (m.feeHbar !== undefined) feeRounds.set(`${m.game}:${m.round}`, m.feeHbar);
+  }
+  const fees = [...feeRounds.values()].reduce((sum, fee) => sum + fee, 0);
   const staked = trades.reduce((sum, entry) => sum + (entry.message!.stakeHbar ?? 0), 0);
   const lines = [
     `Your record on HCS: ${games.size} game(s), ${trades.length} bet(s) totalling ${staked.toFixed(2)} HBAR, ${passes.length} hold(s), about ${fees.toFixed(2)} HBAR in forecast fees. Balance now ${balanceHbar.toFixed(2)} HBAR; you are never topped up.`,
@@ -61,6 +67,6 @@ export function agentMemory(
     lines.push(`Last time on this market you said ${last.probability.toFixed(2)} and wrote: "${last.reasoning.slice(0, 300)}"`);
   }
 
-  lines.push("No market you bet on has resolved yet, so nobody knows yet who was right.");
+  lines.push("Markets pay out only when they resolve on their release date; until then nobody knows who was right.");
   return lines;
 }

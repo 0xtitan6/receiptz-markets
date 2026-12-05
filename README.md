@@ -298,7 +298,9 @@ cp .env.example .env
 ```bash
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
-npm run test:contracts      # Foundry tests for ParimutuelMarket
+npm test                    # all tests: TypeScript unit tests + Foundry contract tests
+npm run test:unit           # 49 TypeScript unit tests (node:test), no network
+npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
 npm run deploy-market       # once: deploy, create market, seed pools
@@ -346,6 +348,52 @@ Also planned:
 - **Real Polymarket orders** after human approval (the proposal and approval step ships; placement does not).
 - **HCS-14 agent identity** for each game agent.
 - **Outside counterparties.** Open the Hedera markets to other teams' agents.
+
+---
+
+## Testing and audit
+
+`npm test` runs **76 tests**, none of which touch the network or spend HBAR:
+
+- **49 TypeScript unit tests** (`test/*.test.ts`) cover:
+  - HBAR/tinybar conversion, pool and fill prices;
+  - Kelly sizing and every cap;
+  - the game's `sizeBet`: reserve, game budget, price-impact holds;
+  - the trade gate (the README's 6.3-point example) and trade window boundaries;
+  - log-odds caps, the Brier score, FRED CSV parsing (shutdown gaps) and CPI year-over-year;
+  - LLM JSON parsing, Polymarket order splitting, agent memory (fee and hold counting, positions, retirement) and BLS rounding.
+- **27 Foundry tests** (`solidity/test`) cover:
+  - pro-rata payouts, Void refunds, and empty-side → Void on both YES and NO;
+  - stakes on both sides, independence between markets, unknown market ids, events and `getMarket`;
+  - ownership transfer;
+  - a winner that can't receive HBAR (it can retry);
+  - a cross-market reentrancy test that only the `nonReentrant` guard can stop;
+  - two fuzz tests showing the contract stays solvent (up to 8 buyers, stakes down to 1 tinybar).
+
+  Line coverage on `ParimutuelMarket.sol` was 92.75% before these additions, with `transferOwnership` the only uncovered function. The additions now test it.
+
+**Independent review (Dec 5, 2026).** Two review agents read the code separately, one for the contract and one for the TypeScript.
+
+- **Contract:** no critical or high findings. Payouts round down, so the contract can't pay out more than it holds. Reentrancy and checks-effects-interactions are fine.
+- **TypeScript issues found and fixed:**
+  - A trade whose fill log failed was recorded as "trade failed".
+  - The swarm's Polymarket check priced NO as 1 − YES, but the buckets don't sum to 1. Each side is now priced from its own buckets.
+  - Agents could size against a stale pool from the mirror node.
+  - A network error could retire an agent, or end the whole game.
+  - The demo-trade check only scanned the newest 1,000 messages.
+  - Memory double-counted fees on failed trades.
+  - BLS rounding rounded negative halves toward zero.
+  - Unit tests also caught stakes flooring one cent low from float error.
+
+**Known limitations, not fixed.** The deployed contract is verified on HashScan, so changing its source would break that match.
+
+- **The owner is trusted.** The owner resolves every market, with no timeout and no dispute window. If the owner key is lost, open stakes are locked.
+- **Ownership handover has no safety checks.** `transferOwnership` accepts the zero address and moves ownership in one step, with no `acceptOwnership`. A test documents this.
+- **Close times aren't checked against releases.** Nothing in the contract checks that `closeTime` falls before the data release; the deploy script sets it to one minute before. The owner could also bet and then resolve.
+- **`payoutOf` ignores redemption.** It still returns a non-zero amount after an account has redeemed.
+- **Payouts only go to the caller.** `redeem` always pays `msg.sender`, and rounding dust (under 1 tinybar per winner) stays in the contract.
+
+A v2 contract would add a permissionless Void after a grace period, two-step ownership, `redeemTo`, and an outside oracle or multisig for resolution.
 
 ---
 

@@ -1,0 +1,82 @@
+{
+  "game": "gmxb1qxeq",
+  "season": 2,
+  "topicId": "0.0.11739786",
+  "market": "0.0.11747599#3",
+  "forecastId": "payrolls:2026-12:KXPAYROLLS-26DEC-T75000",
+  "question": "Will the US add more than 75,000 jobs in December 2026?",
+  "startedAt": "2026-12-05T23:31:32.536Z",
+  "memory": {
+    "Tape": [
+      "Your record on HCS: 2 game(s), 0 bet(s) totalling 0.00 HBAR, 10 hold(s), about 0.50 HBAR in forecast fees. Balance now 9.48 HBAR; you are never topped up.",
+      "Markets pay out only when they resolve on their release date; until then nobody knows who was right."
+    ],
+    "Ledger": [
+      "Your record on HCS: 2 game(s), 8 bet(s) totalling 1.72 HBAR, 2 hold(s), about 0.50 HBAR in forecast fees. Balance now 7.10 HBAR; you are never topped up.",
+      "Your last bets: fed_decision: said 0.60, bought YES 0.14 HBAR at 0.566; fed_decision: said 0.60, bought YES 0.11 HBAR at 0.570; fed_decision: said 0.60, bought YES 0.12 HBAR at 0.569; fed_decision: said 0.62, bought YES 0.17 HBAR at 0.573.",
+      "Markets pay out only when they resolve on their release date; until then nobody knows who was right."
+    ],
+    "Nowcast": [
+      "Your record on HCS: 2 game(s), 10 bet(s) totalling 5.11 HBAR, 0 hold(s), about 0.50 HBAR in forecast fees. Balance now 3.56 HBAR; you are never topped up.",
+      "Your last bets: fed_decision: said 0.75, bought YES 0.44 HBAR at 0.572; fed_decision: said 0.85, bought YES 0.39 HBAR at 0.573; fed_decision: said 0.78, bought YES 0.33 HBAR at 0.571; fed_decision: said 0.79, bought YES 0.29 HBAR at 0.576.",
+      "Markets pay out only when they resolve on their release date; until then nobody knows who was right."
+    ],
+    "Contrarian": [
+      "Your record on HCS: 2 game(s), 8 bet(s) totalling 1.62 HBAR, 2 hold(s), about 0.50 HBAR in forecast fees. Balance now 7.21 HBAR; you are never topped up.",
+      "Your last bets: fed_decision: said 0.50, bought NO 0.21 HBAR at 0.431; fed_decision: said 0.48, bought NO 0.28 HBAR at 0.431; fed_decision: said 0.49, bought NO 0.23 HBAR at 0.433; fed_decision: said 0.50, bought NO 0.2 HBAR at 0.429.",
+      "Markets pay out only when they resolve on their release date; until then nobody knows who was right."
+    ]
+  },
+  "entries": [
+    {
+      "seq": 315,
+      "round": 1,
+      "agent": "Tape",
+      "accountId": "0.0.11750336",
+      "model": "anthropic/claude-haiku-5-5",
+      "probability": 0.46,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.1,
+      "reasoning": "Anchored near the outside-market average of 0.495. Shaded slightly lower because only 8 of the last 24 months beat +75k and four of the last six prints were under 40k. Falling jobless claims, down to 181k, partly offset that.",
+      "reasoningHash": "33bd50b6ff7cdab6b214f4a8af7697fdd3e3ad6d26b5320644c50a06847f97a5"
+    },
+    {
+      "seq": 317,
+      "round": 1,
+      "agent": "Ledger",
+      "accountId": "0.0.11750337",
+      "model": "openai/gpt-5-nano",
+      "probability": 0.34,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.4,
+      "reasoning": "HISTORY: 8 of 24 months >75k (~0.33). December tends to be volatile, but current data leans below 75k. Prices are noisy; pool YES ~0.49 exceeds my 0.34, suggesting NO is favored. Small exposure only.",
+      "reasoningHash": "9f0c51dda581b6666562032813ef86957f07c99850ec9768f70bacf4be1e3a5a"
+    },
+    {
+      "seq": 319,
+      "round": 1,
+      "agent": "Nowcast",
+      "accountId": "0.0.11750339",
+      "model": "google/gemini-2.5-flash-lite",
+      "probability": 0.49,
+      "action": "pass",
+      "reasoning": "Market prices are balanced. Forward-looking jobless claims are low, suggesting job growth is likely to exceed 75,000, but the historical average is mixed.",
+      "reasoningHash": "7f8eda26223688cc5e215ce321f16a665c771760b5d00dc93fa5420c78496447"
+    },
+    {
+      "seq": 320,
+      "round": 1,
+      "agent": "Contrarian",
+      "accountId": "0.0.11750340",
+      "model": "x-ai/grok-4.6",
+      "probability": 0.42,
+      "action": "trade",
+      "side": "no",
+      "stakeHbar": 0.13,
+      "reasoning": "Recent prints weak: 2 of last 6 and 8 of 24 months exceeded 75k; avg ~58k. Claims easing is mildly positive but demand still soft. Outside ~50% looks rich versus that base rate.",
+      "reasoningHash": "003363a93d5b63c58bb534a0ea150e8e77994d36a8b9f8ca4137e4b11ed5b929"
+    }
+  ]
+}
