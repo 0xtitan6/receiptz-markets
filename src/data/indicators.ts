@@ -19,11 +19,6 @@ function sameMonth(subcaption: string, referenceMonth: string): boolean {
   return Number(chart[1]) === Number(target[1]) && Number(chart[2]) === Number(target[2]);
 }
 
-/**
- * Cleveland Fed month-over-month CPI nowcast for the contract's reference month.
- * Labor releases would use weekly claims instead. This run is CPI, so claims are omitted.
- * The nowcast is context for the jury. It is not blended into the statistical prior.
- */
 /** Latest Cleveland Fed nowcast value for one series ("CPI Inflation", "Core CPI Inflation", ...) and month. */
 export async function fetchClevelandNowcast(referenceMonth: string, seriesName: string): Promise<number> {
   const response = await fetch(NOWCAST_URL, {
@@ -43,6 +38,11 @@ export async function fetchClevelandNowcast(referenceMonth: string, seriesName: 
   throw new Error(`Cleveland Fed nowcast has no ${seriesName} value for ${referenceMonth}`);
 }
 
+/**
+ * Cleveland Fed month-over-month CPI nowcast for the contract's reference month.
+ * Labor releases would use weekly claims instead. This run is CPI, so claims are omitted.
+ * The nowcast is context for the jury. It is not blended into the statistical prior.
+ */
 export async function fetchLeadingIndicators(rule: Resolution): Promise<LeadingIndicators> {
   if (rule.series !== "cpi") return {};
   const response = await fetch(NOWCAST_URL, {

@@ -31,9 +31,8 @@ import {
   NOVEMBER_2026_CORE_PCE_NO_SLUGS,
   NOVEMBER_2026_CORE_PCE_RULE_SECONDARY,
 } from "../contracts/november2026CorePce.js";
-import { fetchClevelandNowcast } from "../data/indicators.js";
 import { fetchHistory } from "../data/bls.js";
-import { fetchLeadingIndicators } from "../data/indicators.js";
+import { fetchClevelandNowcast, fetchLeadingIndicators } from "../data/indicators.js";
 import { fetchConsensusPrice, fetchKalshiMidpoint } from "../data/markets.js";
 import { eventFor } from "../parser/resolution.js";
 import { computePrior } from "../prior/prior.js";
@@ -285,6 +284,7 @@ export const GDP_GAME: GameMarket = {
     const now = gdpNow[0];
     forward.push(now ? `Atlanta Fed GDPNow estimate for ${quarterLabel(now.date)} (FRED GDPNOW): ${now.value.toFixed(2)}%.` : "Atlanta Fed GDPNow: unavailable");
     forward.push(lower === undefined ? "Kalshi Q4 GDP above 2.5%: unavailable" : `Kalshi price for Q4 GDP above 2.5% (same release): ${lower.toFixed(3)}.`);
+    forward.push("Venue note: a print of exactly 3.0% resolves NO here and on Kalshi, but Polymarket counts it in its 3.0-3.5% bucket, so Polymarket's YES price includes that case.");
     return { history, forward };
   },
 };

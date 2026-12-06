@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { GAME_LIMITS, GAME_STAKES, expectedProfitHbar, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
-import { hbarToTinybars, type MarketState } from "../src/hedera/trade.js";
+import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../src/hedera/trade.js";
 import { quarterKellySize } from "../src/gate/sizing.js";
 
 function market(yesHbar: number, noHbar: number): MarketState {
@@ -83,15 +83,20 @@ describe("sizeBet", () => {
     assert.ok(thin.stakeHbar < deep.stakeHbar);
   });
   it("holds when the expected profit would not cover the gas", () => {
-    // The GDP game gmxb3vy2o: Ledger at 63% on a 48% pool with about 1 HBAR above its reserve
-    // staked 0.05 HBAR for about 0.015 HBAR of expected profit, against 0.07 HBAR of gas.
+    // The GDP game gmxb3vy2o: Ledger at 63% on a 48% pool with about 1 HBAR above its reserve.
+    // Its Kelly stake is about 0.07 HBAR, for about 0.02 HBAR of expected profit against 0.08 HBAR of gas.
     const result = sizeBet({ spentHbar: 0 }, 0.63, market(5.3, 5.7), 2.01);
     assert.ok("hold" in result && result.hold.includes("gas"), JSON.stringify(result));
   });
   it("still bets when the expected profit beats the gas", () => {
     const result = sizeBet({ spentHbar: 0 }, 0.7, market(5, 5), 10);
     assert.ok("stakeHbar" in result);
-    assert.ok(expectedProfitHbar(0.7, 0.55, "yes", result.stakeHbar) > GAME_LIMITS.gasPerBetHbar);
+    const fill = parimutuelFillPrice(hbarToTinybars(5), hbarToTinybars(5), "yes", hbarToTinybars(result.stakeHbar));
+    assert.ok(expectedProfitHbar(0.7, fill, "yes", result.stakeHbar) > GAME_LIMITS.gasPerBetHbar);
+  });
+  it("applies the gas check on the NO side too", () => {
+    const result = sizeBet({ spentHbar: 0 }, 0.37, market(5.3, 5.7), 2.01);
+    assert.ok("hold" in result && result.hold.includes("gas"), JSON.stringify(result));
   });
   it("holds when its own price impact would eat the edge", () => {
     const result = sizeBet({ spentHbar: 0 }, 0.56, market(0.05, 0.05), 20);
@@ -113,6 +118,14 @@ describe("expectedProfitHbar", () => {
 describe("retirement floor", () => {
   it("sits above the reserve plus one forecast fee plus a minimum bet", () => {
     assert.ok(GAME_STAKES.retireFloorHbar >= GAME_LIMITS.reserveHbar + GAME_STAKES.thinkFeeHbar + GAME_LIMITS.minBetHbar);
+  });
+  it("leaves an agent at the floor able to beat gas with a 30-point edge at even odds", () => {
+    const result = sizeBet({ spentHbar: 0 }, 0.8, market(500, 500), GAME_STAKES.retireFloorHbar);
+    assert.ok("stakeHbar" in result, JSON.stringify(result));
+  });
+  it("is not lower than needed: half a HBAR under it, the same bet cannot beat gas", () => {
+    const result = sizeBet({ spentHbar: 0 }, 0.8, market(500, 500), GAME_STAKES.retireFloorHbar - 0.5);
+    assert.ok("hold" in result && result.hold.includes("gas"), JSON.stringify(result));
   });
 });
 

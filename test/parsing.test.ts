@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { CORE_PCE_GAME, GAME_MARKETS, cpiYearOverYear, monthlyChanges, parseFredCsv, quarterLabel } from "../src/game/markets.js";
+import { CORE_CPI_GAME, CORE_PCE_GAME, GAME_MARKETS, GDP_GAME, cpiYearOverYear, monthlyChanges, parseFredCsv, quarterLabel } from "../src/game/markets.js";
 import { proposeOrder, type Bucket } from "../src/game/polymarket.js";
 import { asProbability, parseJsonObject } from "../src/json.js";
 
@@ -110,5 +110,21 @@ describe("core PCE market definition", () => {
     assert.equal(CORE_PCE_GAME.marketIdEnv, "MARKET_ID_CORE_PCE");
     assert.equal(CORE_PCE_GAME.rule.releaseAt, "2026-12-23T13:30:00.000Z");
     assert.ok(CORE_PCE_GAME.onChainRules.includes("Exactly 0.2% resolves No"));
+  });
+});
+
+describe("core CPI and GDP bucket mappings", () => {
+  it("core CPI: 0.3% and up is YES, 0.2% and below is NO, seven buckets", () => {
+    const yes = CORE_CPI_GAME.rule.polymarketYesSlugs;
+    const no = CORE_CPI_GAME.polymarketNoSlugs;
+    assert.equal(new Set([...yes, ...no]).size, 7);
+    assert.ok(no.some((slug) => slug.endsWith("0pt2")) && !yes.some((slug) => slug.endsWith("0pt2")));
+  });
+  it("GDP: keeps Polymarket's 3.0-3.5% bucket on YES and tells the agents about the 3.0% tie", () => {
+    const yes = GDP_GAME.rule.polymarketYesSlugs;
+    const no = GDP_GAME.polymarketNoSlugs;
+    assert.equal(new Set([...yes, ...no]).size, 7);
+    assert.ok(yes.some((slug) => slug.includes("between-3pt0pct-and-3pt5pct")));
+    assert.ok(GDP_GAME.onChainRules.includes("Exactly 3.0% resolves No"));
   });
 });

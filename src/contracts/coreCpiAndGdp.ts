@@ -47,7 +47,13 @@ export const NOVEMBER_2026_CORE_CPI_NO_SLUGS = [
 export const Q4_2026_GDP_RULE =
   "If real GDP (as measured by the BEA's seasonally adjusted and annualized Advance Estimate) increases by more than 3.0, then the market resolves to Yes.";
 
-/** Kalshi's secondary terms (Dec 5, 2026) plus a tie clause: Polymarket puts exactly 3.0% in its 3.0-3.5% bucket. */
+/**
+ * Kalshi's secondary terms (Dec 5, 2026) plus a tie clause. Exactly 3.0% resolves No here and on
+ * Kalshi ("more than 3.0"), but Polymarket resolves a value on a bracket edge to the higher
+ * bracket, so its 3.0-3.5% bucket pays on exactly 3.0%. The YES slugs below keep that bucket
+ * (there is no other way to price "3.0 and up" there), so Polymarket's YES is high by the chance
+ * of a print of exactly 3.0%. The game tells the agents this, and the README lists it.
+ */
 export const Q4_2026_GDP_RULE_SECONDARY =
   "The value is the one-decimal Q4 2026 Advance Estimate published by the BEA on January 28, 2027; later revisions do not count. Exactly 3.0% resolves No.";
 

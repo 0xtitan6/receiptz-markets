@@ -16,7 +16,10 @@ import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../hedera
  */
 // The fee was 0.05 HBAR until Dec 6, 2026 (HCS #1–#412). At season 2 balances (2–7 HBAR) most
 // quarter-Kelly stakes were under 0.1 HBAR, so fees outweighed bets; 0.01 keeps the cost real but smaller.
-export const GAME_STAKES = { thinkFeeHbar: 0.01, retireFloorHbar: 1.25 } as const;
+// The floor was 1.25 HBAR until HCS #536. Once sizing counted gas (HCS #476), an agent between
+// 1.25 and about 2.3 HBAR could never place a bet that beats its gas, yet kept paying to forecast.
+// At 2.5 HBAR, a 30-point edge at even odds still clears gas (a test checks this).
+export const GAME_STAKES = { thinkFeeHbar: 0.01, retireFloorHbar: 2.5 } as const;
 
 export const GAME_LIMITS = {
   /** HBAR an agent always keeps for fees; it never bets below this balance. */
@@ -35,7 +38,8 @@ export const GAME_LIMITS = {
   minEdge: 0.03,
   /**
    * HBAR of gas an agent pays for one `buy` contract call. Measured on testnet: 0.068–0.11 HBAR
-   * a call (HashScan, Dec 5, 2026). Through HCS #475 sizing ignored it, and agents paid 1.40 HBAR
+   * a call, typically 0.078 (HashScan, Dec 5, 2026). It is a hold filter on the Kelly stake,
+   * not part of the Kelly sizing itself, so a stake is never raised to clear it. Through HCS #475 sizing ignored it, and agents paid 1.40 HBAR
    * of gas to stake 1.38 HBAR.
    */
   gasPerBetHbar: 0.08,
