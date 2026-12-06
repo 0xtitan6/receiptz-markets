@@ -1,5 +1,5 @@
-import { NotImplemented } from "../errors.js";
-import type { CommittedForecast, Resolution, Score } from "../types.js";
+import { matchesThreshold } from "../parser/resolution.js";
+import type { Resolution, Score } from "../types.js";
 
 /** Brier score. 0 is perfect, 1 is maximally wrong. */
 export function brierScore(forecast: number, outcome: 0 | 1): number {
@@ -10,24 +10,32 @@ export function brierScore(forecast: number, outcome: 0 | 1): number {
 }
 
 export interface ScoreInputs {
-  forecast: CommittedForecast;
+  /** Committed probability of YES. */
+  forecast: number;
   rule: Resolution;
   /** Official first print. Revisions are ignored. */
   officialValue: number;
   outcome: 0 | 1;
-  /** Market price at the end of the pre-release window. */
-  closingPrice: number;
 }
 
 /**
- * Capture the first print, hash it to HCS, then score.
- * Closing line value stays unimplemented until its definition is pinned.
- * Only the statistical prior is backtested. LLM forecasts already know the past.
+ * YES for a threshold contract is `matchesThreshold`. The Fed contract is the
+ * exception: only a hike of exactly 25 bp resolves YES. A larger hike is a
+ * different market.
  */
+export function resolvedYes(rule: Resolution, officialValue: number): boolean {
+  if (!Number.isFinite(officialValue)) throw new Error("official value must be a finite number");
+  if (rule.series === "fed_decision") return officialValue === rule.threshold;
+  return matchesThreshold(officialValue, rule);
+}
+
+/** Brier score for one committed probability. Closing line value is not computed. */
 export function scoreForecast(input: ScoreInputs): Score {
-  void input.rule;
-  void input.officialValue;
-  throw new NotImplemented("scoring/scorer closing line value");
+  return {
+    brier: brierScore(input.forecast, input.outcome),
+    outcome: input.outcome,
+    officialValue: input.officialValue,
+  };
 }
 
 export function scoreBrierOnly(forecast: number, outcome: 0 | 1): number {

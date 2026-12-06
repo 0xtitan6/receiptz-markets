@@ -141,7 +141,7 @@ export interface TradeDecision {
   reason: string;
 }
 
-export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "bet" | "decision" | "polymarket" | "retire";
+export type HcsKind = "forecast" | "trade" | "pass" | "release" | "score" | "standing" | "bet" | "decision" | "polymarket" | "retire";
 
 /**
  * Audit-log payload. Keep it under 1,024 bytes per HCS chunk.
@@ -158,8 +158,12 @@ export interface HcsLogMessage {
   action?: TradeAction;
   edge?: number;
   gate?: number;
-  /** sha256 of the official first-print number captured at release. */
+  /** sha256 of the official first-print text captured at release. */
   releaseHash?: string;
+  /** 1 if the market resolved YES, 0 if it resolved NO. */
+  outcome?: 0 | 1;
+  /** Official first print, in the series' own units. */
+  officialValue?: number;
   brier?: number;
   closingLineValue?: number;
   /** Short decision note. Omitted if the payload would exceed 1,024 bytes. */
@@ -200,10 +204,7 @@ export interface HcsLogMessage {
   balanceHbar?: number;
   /** Proposed Polymarket order, short form, e.g. "YES 3 USDC over 3 buckets". */
   order?: string;
-  /** Release and score messages: how the market resolved and the official first print. */
-  outcome?: "yes" | "no" | "void";
-  officialValue?: number;
-  /** Score messages: forecasts scored, the outside price's Brier at the same moments, payout and P&L. */
+  /** Standing messages (one per agent per market): forecasts scored, the outside price's Brier at the same moments, payout and P&L. */
   forecasts?: number;
   benchmarkBrier?: number;
   payoutHbar?: number;
@@ -214,13 +215,12 @@ export interface Score {
   /** (forecast − outcome)^2. Lower is better. */
   brier: number;
   /**
-   * Closing line value. Exact definition is still open: pin it before
-   * scores are written to HCS. Sign convention should reward forecasts
-   * that were on the profitable side of the close.
+   * Closing line value. Not computed yet: the definition is still open,
+   * so score messages on HCS carry the Brier score only.
    */
-  closingLineValue: number;
+  closingLineValue?: number;
   /** 1 if YES resolved true, 0 otherwise. */
   outcome: 0 | 1;
   officialValue: number;
-  closingPrice: number;
+  closingPrice?: number;
 }

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { alreadyScored } from "../src/game/publishScores.js";
+import { NOVEMBER_2026_CORE_PCE } from "../src/contracts/november2026CorePce.js";
+import { planScores } from "../src/scoring/publish.js";
 import { parimutuelPayout, scoreMarket } from "../src/game/scoring.js";
 import type { TopicEntry } from "../src/hedera/mirror.js";
 import type { HcsLogMessage } from "../src/types.js";
@@ -75,10 +76,49 @@ describe("scoreMarket", () => {
   });
 });
 
-describe("alreadyScored", () => {
-  it("is true only once a release message for this market is on HCS", () => {
-    assert.equal(alreadyScored([entry({ kind: "score" })], market), false);
-    assert.equal(alreadyScored([entry({ kind: "release", market: "0.0.1#1" })], market), false);
-    assert.equal(alreadyScored([entry({ kind: "release" })], market), true);
+describe("planScores (the one scoring path)", () => {
+  const A = "Ann@0.0.10";
+  const base = [
+    entry({ kind: "bet", agent: A, game: "g", round: 1, probability: 0.8, marketPrice: 0.5, feeHbar: 0.01, side: "yes", stakeHbar: 1 }),
+    entry({ kind: "trade", agent: A, game: "g", round: 1, side: "yes", stakeHbar: 1, forecastSeq: 1 }),
+    entry({ kind: "pass", agent: A, game: "g", round: 2, probability: 0.6, marketPrice: 0.5, feeHbar: 0.01 }),
+    entry({ kind: "decision", game: "g", probability: 0.7, swarmProbability: 0.7 }),
+  ];
+  const input = (entries: TopicEntry[], valueText = "0.3", outcome: 0 | 1 = 1) => ({
+    rule: NOVEMBER_2026_CORE_PCE,
+    market,
+    outcome,
+    valueText,
+    pools: { yes: hbar(6), no: hbar(4) },
+    entries,
+  });
+
+  it("refuses a first print that gives the other outcome", () => {
+    assert.throws(() => planScores(input(base, "0.2", 1)), /resolves NO under this contract, not YES/);
+    assert.throws(() => planScores(input(base, "abc", 1)), /must be a number/);
+  });
+
+  it("plans the release, one score per forecast, and standings, with the game's forecast id", () => {
+    const plan = planScores(input(base));
+    assert.equal(plan.forecastId, "core_pce:2026-11:KXPCECORE-26NOV-T0.2");
+    assert.equal(plan.existingRelease, undefined);
+    assert.deepEqual(plan.pending.map((p) => p.message.kind), ["bet", "pass", "decision"]); // not the fill
+    assert.equal(plan.standings.agents.length, 1);
+    assert.equal(plan.standingsWritten.size, 0);
+  });
+
+  it("on a re-run writes only what is missing, and never a second, different first print", () => {
+    const releaseSeq = base.length + 1;
+    const rerun = [
+      ...base,
+      entry({ kind: "release", releaseHash: planScores(input(base)).releaseHash }),
+      entry({ kind: "score", forecastSeq: base[0]!.sequenceNumber, brier: 0.04 }),
+      entry({ kind: "standing", agent: A, forecastSeq: releaseSeq }),
+    ];
+    const plan = planScores(input(rerun));
+    assert.ok(plan.existingRelease !== undefined);
+    assert.equal(plan.pending.length, 2);
+    assert.ok(plan.standingsWritten.has(A) && !plan.standingsWritten.has("swarm"));
+    assert.throws(() => planScores(input(rerun, "0.4")), /already records a different first print/);
   });
 });

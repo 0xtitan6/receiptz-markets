@@ -35,7 +35,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | Seven game markets on one contract: November CPI, November core CPI, November core PCE, January Fed decision, December payrolls, December unemployment, Q4 GDP | **Ships** |
 | Real stakes: quarter Kelly on each agent's own balance, 0.01 HBAR forecast fee per round (0.05 until HCS #412), retirement below 3 HBAR (1.25 through HCS #536), seasons with no top-ups | **Ships.** Season 3 is running |
 | Agent memory rebuilt from HCS; full reasoning published in `games/*.json` and checked against HCS hashes (`npm run verify-reasoning`) | **Ships** |
-| Post-release scoring on HCS: official first print plus each agent's and the swarm's Brier score, the outside price's Brier as a benchmark, payout and P&L | **Ships** (`resolve-market` writes them; `score-market` shows them read-only). First market resolves Dec 10 |
+| Post-release scoring on HCS: official first print, a Brier score for every committed forecast, and each agent's and the swarm's standing (Brier vs the outside price, payout, P&L) | **Ships** (`resolve-market` writes them right after resolving; `npm run score -- yes|no --value <print> --dry-run` shows them read-only). First market resolves Dec 10 |
 | Closing line value, HCS-14 agent identity, Hedera Agent Kit, scheduled (unattended) games | **Planned** (see [Roadmap](#roadmap)) |
 
 ### Live on Hedera testnet
@@ -168,7 +168,13 @@ The models themselves remember nothing between calls: this record, read back fro
 
 Winners are paid when each market resolves: CPI and core CPI on Dec 10, 2026, core PCE on Dec 23, 2026, payrolls and unemployment on Jan 8, 2027, the Fed on Jan 27, 2027, GDP on Jan 28, 2027. `npm run resolve-market -- yes|no|void --value <first print> --market <key>` resolves one market, **writes the result and the scores to HCS**, then redeems for the operator, the current season's agents and every past season's agents.
 
-**Scoring on Hedera.** Before anyone redeems, `resolve-market` writes a `release` message (outcome, the official first print and its hash), then one `score` message per agent and one for the swarm, each citing the release. A score has the agent's number of forecasts on that market, its mean **Brier score** (0 is perfect; always saying 50% scores 0.25), the **outside price's Brier** at the same moments as the bar to beat, its last forecast, stake, payout, forecast fees and **P&L**. Everything is computed from the agents' own HCS messages and the contract's final pools (`src/game/scoring.ts`), so anyone can recompute it, and a market is never scored twice. `npm run score-market -- --market corepce --outcome yes` prints the same scoreboard read-only, so you can see today what each outcome would mean. For example, if core PCE resolves YES, season 3's Ledger scores a Brier of 0.093 against 0.238 for the outside price and finishes +2.73 HBAR.
+**Scoring on Hedera.** Before anyone redeems, `resolve-market` writes three kinds of message to HCS (`src/scoring/publish.ts`):
+
+1. **`release`:** the outcome, the official first print and its sha256. The figure must give that outcome under the contract, which is checked before the market is resolved on chain.
+2. **`score`, one per committed forecast:** every agent bet and hold, every swarm decision and every pipeline forecast on that market, each citing the HCS message it scores, with its Brier score (0 is perfect; always saying 50% scores 0.25). A fill or a "trade failed" pass cites its bet, so nothing is scored twice.
+3. **`standing`, one per agent and one for the swarm:** mean Brier on the market, the **outside price's Brier at the same moments** as the bar to beat, last forecast, stake, payout, forecast fees and **P&L**.
+
+Everything is computed from messages already on HCS and the contract's final pools, so anyone can recompute it. Re-running writes only what is missing, and refuses if HCS already records a different first print. `npm run score -- yes|no --value <print> --market <key>` does the same after the release (for example if `resolve-market` was interrupted). With `--dry-run` it writes nothing and works any time, so you can see today what each outcome would mean. For example, if core PCE prints 0.3%, season 3's Ledger scores a Brier of 0.093 against 0.238 for the outside price and finishes +2.73 HBAR, and 37 forecasts get scored.
 
 Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`). `npm run create-agents -- --new-season` keeps the current accounts as `S<n>_AGENT_*` and creates four new ones.
 
@@ -288,7 +294,7 @@ Kalshi and Polymarket are used **only as price data**: the benchmark that feeds 
 - **First print only.** Later revisions are ignored, matching Kalshi's contract terms.
 - At release, the official number is captured and its hash is written to HCS.
 - `www.bls.gov` blocks automated clients. `api.bls.gov` serves the data but may lag.
-- Each agent's forecasts on a market are scored with the **Brier score** and written to HCS when the market resolves, next to the outside price's Brier as a benchmark (see "Scoring on Hedera" under [Agent game](#agent-game-four-agents-trade-against-each-other)). **Closing line value** is still planned.
+- Each agent's forecasts on a market are scored with the **Brier score** and written to HCS when the market resolves, next to the outside price's Brier as a benchmark, one `score` message per forecast plus a `standing` per agent (see "Scoring on Hedera" under [Agent game](#agent-game-four-agents-trade-against-each-other)). **Closing line value** is still planned.
 
 ---
 
@@ -324,7 +330,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 97 TypeScript unit tests (node:test), no network
+npm run test:unit           # 104 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -350,7 +356,7 @@ npm run game:corepce                    # November core PCE above 0.2% (market 7
 npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
 npm run verify-signatures [-- --expect 0x...]   # recover each HCS forecast's signer from its signature
 npm run resolve-market -- yes|no|void --value <first print> [--market fed|payrolls|unemployment|corecpi|corepce|gdp]   # after the release: resolve, scores to HCS, redeem
-npm run score-market -- --market <key> --outcome yes|no   # read-only scoreboard (what each outcome would mean)
+npm run score -- yes|no --value <first print> --market <key> [--dry-run]   # scores to HCS after the release; --dry-run is a read-only what-if any time
 ```
 
 ### `--demo`
@@ -386,14 +392,14 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **124 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **131 tests**, none of which touch the network or spend HBAR:
 
-- **97 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
+- **104 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
   - the game's `sizeBet`: reserve, game budget, price-impact holds, and holding unless expected profit is strictly above gas (YES and NO, first-buy vs repeat-buy gas), and a retirement floor at which a 30-point edge still beats first-buy gas;
   - the trade gate (the README's 6.3-point example), trade window boundaries and the game's 2-hour cutoff, which fee errors retire an agent, and the redeem pre-check (payout and already-redeemed reads, EVM address);
-  - post-release scoring (Brier per forecast round, the outside benchmark, parimutuel payout and P&L from fills only, swarm score, never scoring twice);
+  - post-release scoring: which first print resolves YES (including the Fed's exact 25 bp), which messages are scorable, per-agent standings (Brier per round, the outside benchmark, parimutuel payout and P&L from fills only, swarm), and the combined plan refusing a mismatched print, writing only what is missing on a re-run, and never recording a second first print;
   - log-odds caps, the Brier score, FRED CSV parsing (shutdown gaps) and CPI year-over-year;
   - LLM JSON parsing, Polymarket order splitting and bucket coverage (core CPI, core PCE, GDP and its 3.0% tie), agent memory (fee and hold counting, positions, sides already held, retirement), the Cleveland Fed nowcast reader and the core PCE and GDP evidence text (with a mocked network) and BLS rounding.
 - **27 Foundry tests** (`solidity/test`) cover:

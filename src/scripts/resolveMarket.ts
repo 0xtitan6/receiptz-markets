@@ -4,17 +4,17 @@ import { hederaClient } from "../hedera/client.js";
 import { accountEvmAddress, callMarket, queryMarket, redeemableTinybars, tinybarsToHbar } from "../hedera/trade.js";
 import { loadAgentAccounts, loadPastSeasonAccounts } from "../game/agents.js";
 import { gameMarketFromArgs } from "../game/markets.js";
-import { alreadyScored, printScores, publishScores } from "../game/publishScores.js";
-import { scoreMarket } from "../game/scoring.js";
-import { readTopic } from "../hedera/mirror.js";
+import { readEntireTopic } from "../hedera/mirror.js";
+import { planScores, printPlan, publishPlan } from "../scoring/publish.js";
+import { resolvedYes } from "../scoring/scorer.js";
 
 /**
  * Owner resolves the market after the close, then the operator redeems.
  *
  *   npm run resolve-market -- yes|no|void --value <official first print> [--market cpi|fed|payrolls|unemployment|corecpi|gdp|corepce]
  *
- * After resolving, it writes the official first print and every agent's score (and the swarm's)
- * to HCS, from the agents' own HCS messages and the final pools (see src/game/scoring.ts).
+ * After resolving, it writes the official first print, a score for every forecast, and each
+ * agent's and the swarm's standing to HCS, the same as `npm run score` (src/scoring/publish.ts).
  *
  * Resolve from the first print only (see the rules string stored on chain). The contract lets the
  * owner resolve from its close, a minute before the release, so this script refuses to resolve
@@ -31,13 +31,18 @@ async function main(): Promise<void> {
   if (!(arg in OUTCOME_CODES)) throw new Error("Usage: npm run resolve-market -- yes|no|void");
   const code = OUTCOME_CODES[arg as keyof typeof OUTCOME_CODES];
   const valueIndex = process.argv.indexOf("--value");
-  const officialValue = valueIndex >= 0 ? Number(process.argv[valueIndex + 1]) : NaN;
-  if (arg !== "void" && !Number.isFinite(officialValue)) {
+  const valueText = valueIndex >= 0 ? (process.argv[valueIndex + 1] ?? "") : "";
+  const officialValue = Number(valueText);
+  if (arg !== "void" && (valueText.trim() === "" || !Number.isFinite(officialValue))) {
     throw new Error("--value <official first print> is required, so the release and scores can go on HCS");
   }
 
   const config = loadConfig();
   const market = gameMarketFromArgs();
+  // Resolving can't be undone: check the print gives this outcome under the contract first.
+  if (arg !== "void" && resolvedYes(market.rule, officialValue) !== (arg === "yes")) {
+    throw new Error(`--value ${officialValue} resolves ${arg === "yes" ? "NO" : "YES"} under this contract, not ${arg.toUpperCase()}`);
+  }
   const marketIdRaw = (process.env[market.marketIdEnv] ?? "").trim();
   if (!config.marketContractId || !marketIdRaw) throw new Error(`MARKET_CONTRACT_ID and ${market.marketIdEnv} are required`);
   const contractId = ContractId.fromString(config.marketContractId);
@@ -62,15 +67,17 @@ async function main(): Promise<void> {
     if ((after.outcome === "yes" || after.outcome === "no") && config.hcsTopicId) {
       // Scores go on HCS before anyone redeems, from data already public there.
       const tag = `${contractId.toString()}#${marketId}`;
-      const topic = await readTopic(config.hcsTopicId, 100_000);
-      if (alreadyScored(topic, tag)) {
-        console.log("Release and scores already on HCS");
-      } else {
-        const score = scoreMarket(topic, tag, after.outcome, { yes: after.yesPool, no: after.noPool });
-        printScores(score);
-        const seq = await publishScores(score, officialValue);
-        console.log(`Release and scores written to HCS from #${seq}`);
-      }
+      // Idempotent: a re-run writes only what is missing (see src/scoring/publish.ts).
+      const plan = planScores({
+        rule: market.rule,
+        market: tag,
+        outcome: after.outcome === "yes" ? 1 : 0,
+        valueText,
+        pools: { yes: after.yesPool, no: after.noPool },
+        entries: await readEntireTopic(config.hcsTopicId),
+      });
+      printPlan(plan);
+      await publishPlan(plan);
     }
     if (!config.hederaAccountId) throw new Error("HEDERA_ACCOUNT_ID is required");
     await redeemFor("operator", config.hederaAccountId, client, contractId, marketId);
