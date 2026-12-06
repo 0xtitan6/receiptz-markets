@@ -320,7 +320,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 68 TypeScript unit tests (node:test), no network
+npm run test:unit           # 72 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -379,12 +379,12 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **95 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **99 tests**, none of which touch the network or spend HBAR:
 
-- **68 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
+- **72 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
-  - the game's `sizeBet`: reserve, game budget, price-impact holds;
+  - the game's `sizeBet`: reserve, game budget, price-impact holds, and holding when expected profit does not cover gas;
   - the trade gate (the README's 6.3-point example) and trade window boundaries;
   - log-odds caps, the Brier score, FRED CSV parsing (shutdown gaps) and CPI year-over-year;
   - LLM JSON parsing, Polymarket order splitting, agent memory (fee and hold counting, positions, retirement) and BLS rounding.
