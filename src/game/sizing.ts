@@ -16,10 +16,10 @@ import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../hedera
  */
 // The fee was 0.05 HBAR until Dec 6, 2026 (HCS #1–#412). At season 2 balances (2–7 HBAR) most
 // quarter-Kelly stakes were under 0.1 HBAR, so fees outweighed bets; 0.01 keeps the cost real but smaller.
-// The floor was 1.25 HBAR until HCS #536. Once sizing counted gas (HCS #476), an agent between
-// 1.25 and about 2.3 HBAR could never place a bet that beats its gas, yet kept paying to forecast.
-// At 2.5 HBAR, a 30-point edge at even odds still clears gas (a test checks this).
-export const GAME_STAKES = { thinkFeeHbar: 0.01, retireFloorHbar: 2.5 } as const;
+// The floor was 1.25 HBAR through HCS #536. Once sizing counted gas (HCS #476), an agent between
+// 1.25 and about 2.8 HBAR could never open a position that beats its first-buy gas, yet kept
+// paying to forecast. At 3 HBAR, a 30-point edge at even odds still clears it (a test checks this).
+export const GAME_STAKES = { thinkFeeHbar: 0.01, retireFloorHbar: 3 } as const;
 
 export const GAME_LIMITS = {
   /** HBAR an agent always keeps for fees; it never bets below this balance. */
@@ -37,12 +37,15 @@ export const GAME_LIMITS = {
   /** Minimum |forecast − pool price| before an agent bets. */
   minEdge: 0.03,
   /**
-   * HBAR of gas an agent pays for one `buy` contract call. Measured on testnet: 0.068–0.11 HBAR
-   * a call, typically 0.078 (HashScan, Dec 5, 2026). It is a hold filter on the Kelly stake,
-   * not part of the Kelly sizing itself, so a stake is never raised to clear it. Through HCS #475 sizing ignored it, and agents paid 1.40 HBAR
-   * of gas to stake 1.38 HBAR.
+   * HBAR of gas for one `buy` call, by whether the agent already holds that side of that market.
+   * The first buy writes a new storage slot in yesStake/noStake: 0.097–0.107 HBAR on testnet.
+   * Later buys on the same side only update it: 0.068–0.076 HBAR (HashScan, Dec 5–6, 2026).
+   * Both are rounded up. Gas is a hold filter on the Kelly stake, not part of the Kelly sizing,
+   * so a stake is never raised to clear it. Through HCS #475 sizing ignored gas, and agents
+   * paid 1.40 HBAR of gas to stake 1.38 HBAR; through HCS #536 it used one flat 0.08 HBAR.
    */
-  gasPerBetHbar: 0.08,
+  gasFirstBetHbar: 0.11,
+  gasRepeatBetHbar: 0.08,
 } as const;
 
 /**
@@ -85,6 +88,18 @@ export interface BudgetState {
   spentHbar: number;
   /** Most this agent may stake in this game, fixed from its balance on its first sizing. */
   gameBudgetHbar?: number;
+  /** Sides of this market the agent already holds (from HCS, plus this game's fills): repeat buys cost less gas. */
+  heldSides?: Set<"yes" | "no">;
+}
+
+/** A bet is worth placing only if its expected profit is strictly more than its gas. */
+export function beatsGas(expectedProfit: number, gasHbar: number): boolean {
+  return expectedProfit > gasHbar;
+}
+
+/** Gas for the next buy on `side`, given what the agent already holds. */
+export function gasForBetHbar(state: Pick<BudgetState, "heldSides">, side: "yes" | "no"): number {
+  return state.heldSides?.has(side) ? GAME_LIMITS.gasRepeatBetHbar : GAME_LIMITS.gasFirstBetHbar;
 }
 
 /** Side and stake for one agent against the live pool, or a reason to hold. */
@@ -117,8 +132,9 @@ export function sizeBet(
   if (stake < GAME_LIMITS.minBetHbar) return { hold: `Kelly stake under ${GAME_LIMITS.minBetHbar} HBAR after price impact`, edge };
   // A bet has to be expected to earn more than the gas it costs to place.
   const profit = expectedProfitHbar(probability, fillYes, side, stake);
-  if (profit <= GAME_LIMITS.gasPerBetHbar) {
-    return { hold: `expected profit ${profit.toFixed(3)} HBAR under ${GAME_LIMITS.gasPerBetHbar} HBAR gas`, edge };
+  const gas = gasForBetHbar(state, side);
+  if (!beatsGas(profit, gas)) {
+    return { hold: `expected profit ${profit.toFixed(3)} HBAR under ${gas} HBAR gas`, edge };
   }
   return { side, stakeHbar: stake, edge };
 }

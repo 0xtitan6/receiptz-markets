@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { GAME_LIMITS, GAME_STAKES, expectedProfitHbar, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
+import { GAME_LIMITS, GAME_STAKES, beatsGas, expectedProfitHbar, gasForBetHbar, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
 import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../src/hedera/trade.js";
 import { quarterKellySize } from "../src/gate/sizing.js";
 
@@ -84,7 +84,7 @@ describe("sizeBet", () => {
   });
   it("holds when the expected profit would not cover the gas", () => {
     // The GDP game gmxb3vy2o: Ledger at 63% on a 48% pool with about 1 HBAR above its reserve.
-    // Its Kelly stake is about 0.07 HBAR, for about 0.02 HBAR of expected profit against 0.08 HBAR of gas.
+    // Its Kelly stake is about 0.07 HBAR, for about 0.02 HBAR of expected profit against 0.08–0.11 HBAR of gas.
     const result = sizeBet({ spentHbar: 0 }, 0.63, market(5.3, 5.7), 2.01);
     assert.ok("hold" in result && result.hold.includes("gas"), JSON.stringify(result));
   });
@@ -92,7 +92,27 @@ describe("sizeBet", () => {
     const result = sizeBet({ spentHbar: 0 }, 0.7, market(5, 5), 10);
     assert.ok("stakeHbar" in result);
     const fill = parimutuelFillPrice(hbarToTinybars(5), hbarToTinybars(5), "yes", hbarToTinybars(result.stakeHbar));
-    assert.ok(expectedProfitHbar(0.7, fill, "yes", result.stakeHbar) > GAME_LIMITS.gasPerBetHbar);
+    assert.ok(expectedProfitHbar(0.7, fill, "yes", result.stakeHbar) > GAME_LIMITS.gasFirstBetHbar);
+  });
+  it("charges first-buy gas on a new side and repeat gas on a side already held", () => {
+    assert.equal(gasForBetHbar({}, "yes"), GAME_LIMITS.gasFirstBetHbar);
+    assert.equal(gasForBetHbar({ heldSides: new Set(["no"]) }, "yes"), GAME_LIMITS.gasFirstBetHbar);
+    assert.equal(gasForBetHbar({ heldSides: new Set(["yes"]) }, "yes"), GAME_LIMITS.gasRepeatBetHbar);
+    assert.ok(GAME_LIMITS.gasRepeatBetHbar < GAME_LIMITS.gasFirstBetHbar);
+  });
+  it("takes a bet as a repeat buy that it holds as a first buy", () => {
+    // Expected profit lands between the two gas costs: 0.1 HBAR stake at even odds, p 0.95 -> 0.09 HBAR.
+    const deep = market(500, 500);
+    const balance = 2;
+    const first = sizeBet({ spentHbar: 0 }, 0.95, deep, balance);
+    const repeat = sizeBet({ spentHbar: 0, heldSides: new Set(["yes"]) }, 0.95, deep, balance);
+    assert.ok("hold" in first && first.hold.includes("0.11 HBAR gas"), JSON.stringify(first));
+    assert.ok("stakeHbar" in repeat, JSON.stringify(repeat));
+  });
+  it("needs expected profit strictly above gas", () => {
+    assert.equal(beatsGas(0.08, 0.08), false);
+    assert.equal(beatsGas(0.0800001, 0.08), true);
+    assert.equal(beatsGas(-0.1, 0.08), false);
   });
   it("applies the gas check on the NO side too", () => {
     const result = sizeBet({ spentHbar: 0 }, 0.37, market(5.3, 5.7), 2.01);

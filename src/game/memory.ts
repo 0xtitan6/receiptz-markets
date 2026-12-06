@@ -15,6 +15,17 @@ export function quoteNote(text: string): string {
   return `<past_note>${body}</past_note>`;
 }
 
+/** Sides of `market` this agent has bought before, from its own `trade` messages on HCS. */
+export function heldSides(agent: AgentAccount, topic: TopicEntry[], market: string): Set<"yes" | "no"> {
+  const tag = `${agent.name}@${agent.accountId}`;
+  const sides = new Set<"yes" | "no">();
+  for (const entry of topic) {
+    const m = entry.message;
+    if (m?.agent === tag && m.kind === "trade" && m.market === market && (m.side === "yes" || m.side === "no")) sides.add(m.side);
+  }
+  return sides;
+}
+
 export function agentMemory(
   agent: AgentAccount,
   topic: TopicEntry[],

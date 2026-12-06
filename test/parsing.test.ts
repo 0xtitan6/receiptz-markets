@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CORE_CPI_GAME, CORE_PCE_GAME, GAME_MARKETS, GDP_GAME, cpiYearOverYear, monthlyChanges, parseFredCsv, quarterLabel } from "../src/game/markets.js";
 import { proposeOrder, type Bucket } from "../src/game/polymarket.js";
+import { fetchClevelandNowcast } from "../src/data/indicators.js";
 import { asProbability, parseJsonObject } from "../src/json.js";
 
 describe("parseFredCsv", () => {
@@ -126,5 +127,63 @@ describe("core CPI and GDP bucket mappings", () => {
     assert.equal(new Set([...yes, ...no]).size, 7);
     assert.ok(yes.some((slug) => slug.includes("between-3pt0pct-and-3pt5pct")));
     assert.ok(GDP_GAME.onChainRules.includes("Exactly 3.0% resolves No"));
+  });
+});
+
+/** Swap global fetch for one test, answering by URL substring. */
+async function withFetch<T>(routes: Record<string, string>, run: () => Promise<T>): Promise<T> {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    const key = Object.keys(routes).find((part) => url.includes(part));
+    if (key === undefined) return new Response("not found", { status: 404 });
+    return new Response(routes[key], { status: 200 });
+  }) as typeof fetch;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = original;
+  }
+}
+
+const NOWCAST_JSON = JSON.stringify([
+  { chart: { subcaption: "2026-10" }, dataset: [{ seriesname: "Core PCE Inflation", data: [{ value: "0.31" }] }] },
+  {
+    chart: { subcaption: "2026-11" },
+    dataset: [
+      { seriesname: "Core CPI Inflation", data: [{ value: "0.20" }, { value: "0.211" }] },
+      { seriesname: "Core PCE Inflation", data: [{ value: "0.25" }, { value: "0.268" }, { value: "" }] },
+    ],
+  },
+]);
+
+describe("fetchClevelandNowcast", () => {
+  it("returns the latest non-empty value for the series and month", async () => {
+    const value = await withFetch({ clevelandfed: NOWCAST_JSON }, () => fetchClevelandNowcast("2026-11", "Core PCE Inflation"));
+    assert.equal(value, 0.268);
+  });
+  it("throws for a month or series it does not have", async () => {
+    await withFetch({ clevelandfed: NOWCAST_JSON }, async () => {
+      await assert.rejects(fetchClevelandNowcast("2026-12", "Core PCE Inflation"), /no chart/);
+      await assert.rejects(fetchClevelandNowcast("2026-11", "PCE Inflation"), /no PCE Inflation value/);
+    });
+  });
+});
+
+describe("market evidence text", () => {
+  it("core PCE: history from PCEPILFE, the nowcast, and the core CPI sibling", async () => {
+    const csv = "observation_date,PCEPILFE\n2026-08-01,100\n2026-09-01,100.3\n2026-10-01,100.5\n";
+    const evidence = await withFetch(
+      { "id=PCEPILFE": csv, clevelandfed: NOWCAST_JSON, "KXCPICORE-26NOV-T0.2": JSON.stringify({ market: { yes_bid_dollars: "0.48", yes_ask_dollars: "0.50" } }) },
+      () => CORE_PCE_GAME.loadEvidence(),
+    );
+    assert.match(evidence.history[0]!, /2026-09 0\.3%, 2026-10 0\.2%/);
+    assert.match(evidence.forward[0]!, /0\.268%/);
+    assert.match(evidence.forward[1]!, /0\.490/);
+  });
+  it("GDP: tells the agents about the exactly-3.0% venue difference, and survives missing sources", async () => {
+    const evidence = await withFetch({ "id=A191RL1Q225SBEA": "observation_date,A\n2026-07-01,4.3\n", "id=GDPNOW": "observation_date,G\n2026-10-01,3.1\n" }, () => GDP_GAME.loadEvidence());
+    assert.match(evidence.forward.join(" "), /exactly 3\.0% resolves NO here and on Kalshi/);
+    assert.match(evidence.forward.join(" "), /Kalshi Q4 GDP above 2\.5%: unavailable/);
   });
 });

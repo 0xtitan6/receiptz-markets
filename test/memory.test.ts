@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { roundTenth } from "../src/data/bls.js";
 import type { AgentAccount } from "../src/game/agents.js";
-import { agentMemory, quoteNote } from "../src/game/memory.js";
+import { agentMemory, heldSides, quoteNote } from "../src/game/memory.js";
 import type { TopicEntry } from "../src/hedera/mirror.js";
 import type { HcsLogMessage } from "../src/types.js";
 
@@ -81,5 +81,18 @@ describe("roundTenth (BLS base rate)", () => {
     assert.equal(roundTenth(-0.15), -0.2);
     assert.equal(roundTenth(-0.14), -0.1);
     assert.equal(roundTenth(0), 0);
+  });
+});
+
+describe("heldSides", () => {
+  it("lists the sides this agent has filled on this market, ignoring bets, other markets and other agents", () => {
+    const topic = [
+      entry({ kind: "trade", agent: tag, market, side: "yes", stakeHbar: 1 }),
+      entry({ kind: "bet", agent: tag, market, side: "no", stakeHbar: 1 }), // committed, never filled
+      entry({ kind: "trade", agent: tag, market: "0.0.1#9", side: "no", stakeHbar: 1 }),
+      entry({ kind: "trade", agent: "Other@0.0.5", market, side: "no", stakeHbar: 1 }),
+    ];
+    assert.deepEqual([...heldSides(agent, topic, market)], ["yes"]);
+    assert.equal(heldSides(agent, [], market).size, 0);
   });
 });

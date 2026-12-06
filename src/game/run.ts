@@ -22,7 +22,7 @@ import { gameMarketFromArgs, type GameMarket } from "./markets.js";
 import { GAME_STAKES, sizeBet } from "./sizing.js";
 import { payHbar } from "../hedera/transfer.js";
 import { readTopic } from "../hedera/mirror.js";
-import { agentMemory } from "./memory.js";
+import { agentMemory, heldSides } from "./memory.js";
 import { writeGameRecord, type GameRecord } from "./reasoning.js";
 import { fetchBuckets, proposeOrder, type Bucket } from "./polymarket.js";
 
@@ -63,6 +63,8 @@ interface AgentState {
   retired?: string;
   /** Its own record, rebuilt from HCS at the start of the game. */
   memory: string[];
+  /** Sides of this market the agent holds: the first buy on a side costs more gas than later ones. */
+  heldSides?: Set<"yes" | "no">;
 }
 
 interface BetRecord {
@@ -204,6 +206,7 @@ async function main(): Promise<void> {
   await Promise.all(
     states.map(async (state) => {
       state.memory = agentMemory(state.agent, topic, marketTag, await accountBalanceHbar(state.agent.accountId));
+      state.heldSides = heldSides(state.agent, topic, marketTag);
     }),
   );
   console.log("  Memory:");
@@ -380,6 +383,7 @@ async function main(): Promise<void> {
       state.spentHbar += sized.stakeHbar;
       if (sized.side === "yes") state.yesTinybars += fill.stakeTinybars;
       else state.noTinybars += fill.stakeTinybars;
+      state.heldSides = new Set([...(state.heldSides ?? []), sized.side]);
       bets.push({ round, agent: state.agent.name, probability, side: sized.side, stakeHbar: sized.stakeHbar, poolPrice: market.yesPrice });
       // Let the mirror node catch up so the next agent sizes against the pool including this bet.
       if (!(await waitForPot(marketConfig, market.yesPool + market.noPool + fill.stakeTinybars))) {
