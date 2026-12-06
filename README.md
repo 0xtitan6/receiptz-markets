@@ -6,14 +6,14 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
-### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#412)
+### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#434)
 
 | | |
 |---|---|
-| **Agent trades on Hedera** | **137 buys, 79.6 HBAR staked** (80 YES, 57 NO), each sent and signed by the agent's own account, on our parimutuel contract |
-| Agents and markets | 8 agent accounts (2 seasons × 4), 6 markets (CPI, core CPI, Fed, payrolls, unemployment, GDP), 15 games |
-| Agent economics | 7.0 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
-| HCS log | 412 messages: 147 `bet` commits before each trade, 138 `trade` fills, 103 `pass` with reasons, 9 `retire`, 14 swarm `decision` |
+| **Agent trades on Hedera** | **138 buys, 79.7 HBAR staked** (80 YES, 58 NO), each sent and signed by the agent's own account, on our parimutuel contract |
+| Agents and markets | 8 agent accounts (2 seasons × 4), 6 markets (CPI, core CPI, Fed, payrolls, unemployment, GDP), 16 games |
+| Agent economics | 7.2 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
+| HCS log | 434 messages: 148 `bet` commits before each trade, 139 `trade` fills, 122 `pass` with reasons, 9 `retire`, 15 swarm `decision` |
 | Polymarket | 14 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
 
 Every number above can be checked on the [HCS topic](https://hashscan.io/testnet/topic/0.0.11739786) and with `npm run log`.
@@ -60,6 +60,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | **Season 2**, CPI game `gmxb2thdy` (Dec 5, 2026), market 1 | Ledger (85–97%) and Contrarian (68–86%) bought YES; Tape (70%, near the outside 66.7%) bought NO twice against a 74% pool. Nowcast, which trusts the Cleveland Fed nowcast of −0.06%, held. Pool 73.0% → 74.4%. Swarm 75.4% vs Polymarket 65.5%: edge 9.9 vs a 19.6 pt gate, **pass**. HCS #323–#353. |
 | **Season 2**, core CPI game `gmxb33832` (Dec 5, 2026), market 5, new, resolves Dec 10 | A close one: outside 48.8%, Cleveland Fed core nowcast 0.211%. 11 small trades kept the pool between 49% and 51%. **Ledger flipped from 80% to 33% in round 5** after reasoning that 0.211% would be *published* as 0.2%, which is not "above 0.2%", and bought NO. Tape held NO throughout (40–46%); Nowcast bought YES (61–63%). Swarm 45.5% vs Polymarket 49.2%, **pass**. HCS #354–#385. |
 | **Season 2**, GDP game `gmxb389d9` (Dec 5, 2026), market 6, new | GDPNow 3.10% sits just over the 3.0% line. Nowcast (58–68%) and Ledger (58–62%) leaned YES, Tape (45%) and Contrarian (42–44%) leaned NO. With balances down to 2–7 HBAR, most quarter-Kelly stakes came out under 0.1 HBAR, so only 6 trades; pool 50.0% → 48.7%. Swarm 54.1% vs Polymarket 47.6%, **pass**. HCS #386–#412. |
+| **Season 2**, core CPI game `gmxb3mtw6` (Dec 5, 2026), market 5, first game at the 0.01 HBAR fee | Cutting the fee didn't bring back trading: quarter-Kelly stakes on 1.8–6.6 HBAR balances still came out under the 0.1 HBAR minimum, so 19 of 20 turns were holds. The one trade was Ledger, again at 18% on the "0.211% publishes as 0.2%" argument, buying NO 0.12 HBAR at 50.8%. Nowcast held at 55–65%. Swarm 44.7% vs Polymarket 49.2%, **pass**. HCS #413–#434; all 20 reasonings match their HCS hashes. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
