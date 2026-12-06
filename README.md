@@ -35,8 +35,8 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | Seven game markets on one contract: November CPI, November core CPI, November core PCE, January Fed decision, December payrolls, December unemployment, Q4 GDP | **Ships** |
 | Real stakes: quarter Kelly on each agent's own balance, 0.01 HBAR forecast fee per round (0.05 until HCS #412), retirement below 3 HBAR (1.25 through HCS #536), seasons with no top-ups | **Ships.** Season 3 is running |
 | Agent memory rebuilt from HCS; full reasoning published in `games/*.json` and checked against HCS hashes (`npm run verify-reasoning`) | **Ships** |
-| Post-release Brier score | Function ships; not yet written to HCS |
-| Closing line value, per-agent scoring after resolution, HCS-14 agent identity, Hedera Agent Kit, scheduled (unattended) games | **Planned** (see [Roadmap](#roadmap)) |
+| Post-release scoring on HCS: official first print plus each agent's and the swarm's Brier score, the outside price's Brier as a benchmark, payout and P&L | **Ships** (`resolve-market` writes them; `score-market` shows them read-only). First market resolves Dec 10 |
+| Closing line value, HCS-14 agent identity, Hedera Agent Kit, scheduled (unattended) games | **Planned** (see [Roadmap](#roadmap)) |
 
 ### Live on Hedera testnet
 
@@ -79,7 +79,7 @@ Receiptz forecasts prediction markets that resolve on scheduled US economic rele
 3. **Convenes a jury** of models from different labs, each of which adjusts that prior by a capped amount.
 4. **Commits the forecast** to Hedera Consensus Service (HCS), timestamped before the release.
 5. **Trades on Hedera** (a buy on our parimutuel market on Hedera EVM) only if the edge clears a gate that accounts for fees, slippage and jury disagreement. The forecast reaches consensus on HCS *before* the trade is sent.
-6. **Scores itself** after the release (Brier score now; closing line value is planned).
+6. **Scores itself** after the release: Brier score and P&L per agent, written to HCS (closing line value is planned).
 
 Every decision is logged on HCS, **including the decision not to trade.**
 
@@ -166,7 +166,9 @@ The models themselves remember nothing between calls: this record, read back fro
 - If the edge clears the gate, the program proposes a Polymarket order: YES on each bucket of the chosen side, in proportion to its price. **A human must type `yes` to approve it.** The answer is logged (`polymarket`).
 - **No real-money Polymarket order is placed by this code yet.** An approved order is logged as approved but not placed until a Polymarket wallet integration is added.
 
-Winners are paid when each market resolves: CPI and core CPI on Dec 10, 2026, core PCE on Dec 23, 2026, payrolls and unemployment on Jan 8, 2027, the Fed on Jan 27, 2027, GDP on Jan 28, 2027. `npm run resolve-market -- yes|no|void --market <key>` resolves one market and redeems for the operator, the current season's agents and every past season's agents.
+Winners are paid when each market resolves: CPI and core CPI on Dec 10, 2026, core PCE on Dec 23, 2026, payrolls and unemployment on Jan 8, 2027, the Fed on Jan 27, 2027, GDP on Jan 28, 2027. `npm run resolve-market -- yes|no|void --value <first print> --market <key>` resolves one market, **writes the result and the scores to HCS**, then redeems for the operator, the current season's agents and every past season's agents.
+
+**Scoring on Hedera.** Before anyone redeems, `resolve-market` writes a `release` message (outcome, the official first print and its hash), then one `score` message per agent and one for the swarm, each citing the release. A score has the agent's number of forecasts on that market, its mean **Brier score** (0 is perfect; always saying 50% scores 0.25), the **outside price's Brier** at the same moments as the bar to beat, its last forecast, stake, payout, forecast fees and **P&L**. Everything is computed from the agents' own HCS messages and the contract's final pools (`src/game/scoring.ts`), so anyone can recompute it, and a market is never scored twice. `npm run score-market -- --market corepce --outcome yes` prints the same scoreboard read-only, so you can see today what each outcome would mean. For example, if core PCE resolves YES, season 3's Ledger scores a Brier of 0.093 against 0.238 for the outside price and finishes +2.73 HBAR.
 
 Setup: `npm run create-agents` creates and funds the four accounts (keys go only to `.env`). `npm run create-agents -- --new-season` keeps the current accounts as `S<n>_AGENT_*` and creates four new ones.
 
@@ -286,7 +288,7 @@ Kalshi and Polymarket are used **only as price data**: the benchmark that feeds 
 - **First print only.** Later revisions are ignored, matching Kalshi's contract terms.
 - At release, the official number is captured and its hash is written to HCS.
 - `www.bls.gov` blocks automated clients. `api.bls.gov` serves the data but may lag.
-- Each forecast will be scored with the **Brier score** (implemented) and **closing line value** (planned), with scores logged to HCS (planned).
+- Each agent's forecasts on a market are scored with the **Brier score** and written to HCS when the market resolves, next to the outside price's Brier as a benchmark (see "Scoring on Hedera" under [Agent game](#agent-game-four-agents-trade-against-each-other)). **Closing line value** is still planned.
 
 ---
 
@@ -322,7 +324,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 92 TypeScript unit tests (node:test), no network
+npm run test:unit           # 97 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -347,7 +349,8 @@ npm run deploy-market -- --market corepce        # once, for the core PCE market
 npm run game:corepce                    # November core PCE above 0.2% (market 7)
 npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
 npm run verify-signatures [-- --expect 0x...]   # recover each HCS forecast's signer from its signature
-npm run resolve-market -- yes|no|void [--market fed|payrolls|unemployment|corecpi|corepce|gdp]   # after the release
+npm run resolve-market -- yes|no|void --value <first print> [--market fed|payrolls|unemployment|corecpi|corepce|gdp]   # after the release: resolve, scores to HCS, redeem
+npm run score-market -- --market <key> --outcome yes|no   # read-only scoreboard (what each outcome would mean)
 ```
 
 ### `--demo`
@@ -371,7 +374,7 @@ The agent is built for **scheduled economic releases with one official number**:
 | Trade War, Shipping, Taxes | 59 | Out of scope | News-driven, no fixed release date or base rate |
 
 Also planned:
-- **Agent track records.** Score each agent with a Brier score after every release and weight the swarm decision by past accuracy instead of stake.
+- **Agent track records.** Scores now go on HCS after every release; next, weight the swarm decision by each agent's past Brier score instead of stake.
 - **Agents write their own notes.** After each game an agent writes a short lesson to HCS that it reads back next time, so it chooses what to remember.
 - **Unattended play.** Run games on a schedule (GitHub Actions or a small server) so agents react to releases without someone typing `npm run`.
 - **Automated resolution.** The agent fetches the first print at release, writes its hash to HCS, and resolves the market on chain.
@@ -383,13 +386,14 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **119 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **124 tests**, none of which touch the network or spend HBAR:
 
-- **92 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
+- **97 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
   - the game's `sizeBet`: reserve, game budget, price-impact holds, and holding unless expected profit is strictly above gas (YES and NO, first-buy vs repeat-buy gas), and a retirement floor at which a 30-point edge still beats first-buy gas;
   - the trade gate (the README's 6.3-point example), trade window boundaries and the game's 2-hour cutoff, which fee errors retire an agent, and the redeem pre-check (payout and already-redeemed reads, EVM address);
+  - post-release scoring (Brier per forecast round, the outside benchmark, parimutuel payout and P&L from fills only, swarm score, never scoring twice);
   - log-odds caps, the Brier score, FRED CSV parsing (shutdown gaps) and CPI year-over-year;
   - LLM JSON parsing, Polymarket order splitting and bucket coverage (core CPI, core PCE, GDP and its 3.0% tie), agent memory (fee and hold counting, positions, sides already held, retirement), the Cleveland Fed nowcast reader and the core PCE and GDP evidence text (with a mocked network) and BLS rounding.
 - **27 Foundry tests** (`solidity/test`) cover:

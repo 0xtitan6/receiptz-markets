@@ -200,6 +200,14 @@ export interface HcsLogMessage {
   balanceHbar?: number;
   /** Proposed Polymarket order, short form, e.g. "YES 3 USDC over 3 buckets". */
   order?: string;
+  /** Release and score messages: how the market resolved and the official first print. */
+  outcome?: "yes" | "no" | "void";
+  officialValue?: number;
+  /** Score messages: forecasts scored, the outside price's Brier at the same moments, payout and P&L. */
+  forecasts?: number;
+  benchmarkBrier?: number;
+  payoutHbar?: number;
+  pnlHbar?: number;
 }
 
 export interface Score {

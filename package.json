@@ -24,6 +24,7 @@
     "game:corecpi": "tsx src/game/run.ts --market corecpi --rounds 5",
     "game:gdp": "tsx src/game/run.ts --market gdp --rounds 5",
     "game:corepce": "tsx src/game/run.ts --market corepce --rounds 5",
+    "score-market": "tsx src/scripts/scoreMarket.ts",
     "verify-reasoning": "tsx src/scripts/verifyReasoning.ts",
     "verify-signatures": "tsx src/scripts/verifySignatures.ts",
     "test": "npm run test:unit && npm run test:contracts",
