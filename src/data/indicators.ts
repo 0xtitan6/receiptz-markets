@@ -24,6 +24,25 @@ function sameMonth(subcaption: string, referenceMonth: string): boolean {
  * Labor releases would use weekly claims instead. This run is CPI, so claims are omitted.
  * The nowcast is context for the jury. It is not blended into the statistical prior.
  */
+/** Latest Cleveland Fed nowcast value for one series ("CPI Inflation", "Core CPI Inflation", ...) and month. */
+export async function fetchClevelandNowcast(referenceMonth: string, seriesName: string): Promise<number> {
+  const response = await fetch(NOWCAST_URL, {
+    headers: { "User-Agent": "receiptz-markets/0.1" },
+    signal: AbortSignal.timeout(60_000),
+  });
+  if (!response.ok) throw new Error(`Cleveland Fed nowcast ${response.status}`);
+  const charts = (await response.json()) as NowcastChart[];
+  const chart = charts.find((item) => sameMonth(item.chart?.subcaption ?? "", referenceMonth));
+  if (!chart) throw new Error(`Cleveland Fed nowcast has no chart for ${referenceMonth}`);
+  const points = chart.dataset?.find((item) => item.seriesname === seriesName)?.data ?? [];
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const raw = points[i]?.value;
+    const value = Number(raw);
+    if (raw !== undefined && raw !== "" && Number.isFinite(value)) return value;
+  }
+  throw new Error(`Cleveland Fed nowcast has no ${seriesName} value for ${referenceMonth}`);
+}
+
 export async function fetchLeadingIndicators(rule: Resolution): Promise<LeadingIndicators> {
   if (rule.series !== "cpi") return {};
   const response = await fetch(NOWCAST_URL, {

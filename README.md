@@ -6,15 +6,15 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
-### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#322)
+### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#412)
 
 | | |
 |---|---|
-| **Agent trades on Hedera** | **110 buys, 73.7 HBAR staked** (64 YES, 46 NO), each sent and signed by the agent's own account, on our parimutuel contract |
-| Agents and markets | 8 agent accounts (2 seasons × 4), 4 markets (CPI, Fed, payrolls, unemployment), 12 games |
-| Agent economics | 4.0 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
-| HCS log | 322 messages: 120 `bet` commits before each trade, 111 `trade` fills, 70 `pass` with reasons, 9 `retire`, 11 swarm `decision` |
-| Polymarket | 11 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
+| **Agent trades on Hedera** | **137 buys, 79.6 HBAR staked** (80 YES, 57 NO), each sent and signed by the agent's own account, on our parimutuel contract |
+| Agents and markets | 8 agent accounts (2 seasons × 4), 6 markets (CPI, core CPI, Fed, payrolls, unemployment, GDP), 15 games |
+| Agent economics | 7.0 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
+| HCS log | 412 messages: 147 `bet` commits before each trade, 138 `trade` fills, 103 `pass` with reasons, 9 `retire`, 14 swarm `decision` |
+| Polymarket | 14 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
 
 Every number above can be checked on the [HCS topic](https://hashscan.io/testnet/topic/0.0.11739786) and with `npm run log`.
 
@@ -32,7 +32,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | Trade venue: `ParimutuelMarket` (Solidity, Hedera EVM testnet, HBAR) | **Ships.** See [Trade venue](#trade-venue) |
 | `npm run log` (reads the topic back from the mirror node) | **Ships** |
 | Agent game: 4 agents with their own Hedera accounts bet against each other; swarm decision gates a Polymarket order proposal with human approval | **Ships** (Polymarket order placement itself is planned) |
-| Four game markets on one contract: November CPI, January Fed decision, December payrolls, December unemployment | **Ships** |
+| Six game markets on one contract: November CPI, November core CPI, January Fed decision, December payrolls, December unemployment, Q4 GDP | **Ships** |
 | Real stakes: quarter Kelly on each agent's own balance, 0.05 HBAR forecast fee per round, retirement below 1.25 HBAR, seasons with no top-ups | **Ships.** Season 2 is running |
 | Agent memory rebuilt from HCS; full reasoning published in `games/*.json` and checked against HCS hashes (`npm run verify-reasoning`) | **Ships** |
 | Post-release Brier score | Function ships; not yet written to HCS |
@@ -42,7 +42,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 
 | | |
 |---|---|
-| Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599): market 1 = November 2026 CPI above −0.2% (Kalshi `KXCPI-26NOV-T-0.2`); market 2 = 25 bp Fed hike on Jan 27, 2027 (Kalshi `KXFEDDECISION-27JAN-H25`); market 3 = December 2026 payrolls above +75k (Kalshi `KXPAYROLLS-26DEC-T75000`); market 4 = December 2026 unemployment above 4.0% (Kalshi `KXU3-26DEC-T4.0`). Markets 3 and 4 resolve on the Jan 8, 2027 jobs report |
+| Market contract (verified source) | [`0.0.11747599`](https://hashscan.io/testnet/contract/0.0.11747599): market 1 = November 2026 CPI above −0.2% (Kalshi `KXCPI-26NOV-T-0.2`); market 2 = 25 bp Fed hike on Jan 27, 2027 (Kalshi `KXFEDDECISION-27JAN-H25`); market 3 = December 2026 payrolls above +75k (Kalshi `KXPAYROLLS-26DEC-T75000`); market 4 = December 2026 unemployment above 4.0% (Kalshi `KXU3-26DEC-T4.0`); market 5 = November 2026 core CPI above 0.2% (Kalshi `KXCPICORE-26NOV-T0.2`, resolves Dec 10 with headline CPI); market 6 = Q4 2026 real GDP above 3.0% annualized (Kalshi `KXGDP-27JAN28-T3.0`, resolves Jan 28, 2027). Markets 3 and 4 resolve on the Jan 8, 2027 jobs report |
 | Agent seasons | **Season 1** (Dec 5, HCS #3–#245): [Tape](https://hashscan.io/testnet/account/0.0.11749114), [Ledger](https://hashscan.io/testnet/account/0.0.11749115), [Nowcast](https://hashscan.io/testnet/account/0.0.11749116), [Contrarian](https://hashscan.io/testnet/account/0.0.11749117). It ended with Ledger, Nowcast and Contrarian retired. **Season 2** (from HCS #246): [Tape](https://hashscan.io/testnet/account/0.0.11750336), [Ledger](https://hashscan.io/testnet/account/0.0.11750337), [Nowcast](https://hashscan.io/testnet/account/0.0.11750339), [Contrarian](https://hashscan.io/testnet/account/0.0.11750340), 10 HBAR each, no top-ups. Season 1 accounts keep their open positions and redeem them when the markets resolve |
 | HCS forecast log | [`0.0.11739786`](https://hashscan.io/testnet/topic/0.0.11739786) |
 | First agent trade (`--demo`, Dec 5, 2026) | forecast HCS #1 → [buy YES 2 HBAR](https://hashscan.io/testnet/transaction/0.0.11726778@1796484422.963202762) → trade HCS #2 |
@@ -57,6 +57,9 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | **Season 2**, Fed game `gmxas9cvy` (Dec 5, 2026), market 2 | Four new agents, 10 HBAR each. 13 trades: Nowcast (65–95%) and Ledger (58–65%) bought YES, Contrarian (50–52%) bought NO, and Tape (55%, matching the outside price) held every round. The pool moved from 52.1% to 56.4%. Swarm 59.6% vs Polymarket 53.5%: edge 6.1 pts vs a 17.4 pt gate, so **pass**. HCS #246–#279. |
 | **Season 2**, Fed game `gmxazfkzv` (Dec 5, 2026), first game with memory and published reasoning | Each agent started from its own HCS record (e.g. Nowcast: "5 bets, 3.22 HBAR, already hold YES 3.22 HBAR on this market"). 16 trades: Nowcast (72–85%) and Ledger (60–62%) kept buying YES, Contrarian (48–51%) bought NO every round, Tape (55%) held. Full reasoning for all 20 forecasts is in [`games/gmxazfkzv.json`](games/gmxazfkzv.json); `npm run verify-reasoning` checks every text against its HCS hash (20/20). Swarm 64.2% vs Polymarket 53.5%: edge 10.7 vs a 31.4 pt gate, **pass**. HCS #280–#314. |
 | **Season 2**, payrolls game `gmxb1qxeq` (Dec 5, 2026), 1-round smoke test after the audit fixes | Tape, Ledger and Contrarian bought NO (0.1, 0.4, 0.13 HBAR); each fill priced against the pool including the previous bet (48.5% → 46.7% → 46.2%), confirming the stale-pool fix. Nowcast held at 49%. Swarm 42.0% vs Polymarket 48.5%, **pass**. HCS #315–#322; reasoning in [`games/gmxb1qxeq.json`](games/gmxb1qxeq.json). |
+| **Season 2**, CPI game `gmxb2thdy` (Dec 5, 2026), market 1 | Ledger (85–97%) and Contrarian (68–86%) bought YES; Tape (70%, near the outside 66.7%) bought NO twice against a 74% pool. Nowcast, which trusts the Cleveland Fed nowcast of −0.06%, held. Pool 73.0% → 74.4%. Swarm 75.4% vs Polymarket 65.5%: edge 9.9 vs a 19.6 pt gate, **pass**. HCS #323–#353. |
+| **Season 2**, core CPI game `gmxb33832` (Dec 5, 2026), market 5, new, resolves Dec 10 | A close one: outside 48.8%, Cleveland Fed core nowcast 0.211%. 11 small trades kept the pool between 49% and 51%. **Ledger flipped from 80% to 33% in round 5** after reasoning that 0.211% would be *published* as 0.2%, which is not "above 0.2%", and bought NO. Tape held NO throughout (40–46%); Nowcast bought YES (61–63%). Swarm 45.5% vs Polymarket 49.2%, **pass**. HCS #354–#385. |
+| **Season 2**, GDP game `gmxb389d9` (Dec 5, 2026), market 6, new | GDPNow 3.10% sits just over the 3.0% line. Nowcast (58–68%) and Ledger (58–62%) leaned YES, Tape (45%) and Contrarian (42–44%) leaned NO. With balances down to 2–7 HBAR, most quarter-Kelly stakes came out under 0.1 HBAR, so only 6 trades; pool 50.0% → 48.7%. Swarm 54.1% vs Polymarket 47.6%, **pass**. HCS #386–#412. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -126,7 +129,7 @@ Every decision is logged on HCS, **including the decision not to trade.**
 
 ## Agent game: four agents trade against each other
 
-`npm run game` (CPI), `game:fed` (Fed decision), `game:payrolls` and `game:unemployment` (December jobs report) turn a market into a contest. Four agents, each with **its own Hedera testnet account** and one 10 HBAR bankroll per season, bet against each other for several rounds. Then the swarm's view decides whether to trade on Polymarket. The code runs from a terminal (`npm run ...`); nothing runs between games, and everything the agents do is on Hedera testnet.
+`npm run game` (CPI), `game:fed` (Fed decision), `game:payrolls` and `game:unemployment` (December jobs report), `game:corecpi` (November core CPI) and `game:gdp` (Q4 GDP) turn a market into a contest. Four agents, each with **its own Hedera testnet account** and one 10 HBAR bankroll per season, bet against each other for several rounds. Then the swarm's view decides whether to trade on Polymarket. The code runs from a terminal (`npm run ...`); nothing runs between games, and everything the agents do is on Hedera testnet.
 
 | Agent | Model (NEAR AI) | Lens |
 |---|---|---|
@@ -303,7 +306,7 @@ cp .env.example .env
 # HCS_TOPIC_ID=        written by npm run create-topic
 # MARKET_CONTRACT_ID=  written by npm run deploy-market
 # MARKET_ID=           written by npm run deploy-market (CPI)
-# MARKET_ID_FED= MARKET_ID_PAYROLLS= MARKET_ID_UNEMPLOYMENT=   written by deploy-market --market <key>
+# MARKET_ID_FED= MARKET_ID_PAYROLLS= MARKET_ID_UNEMPLOYMENT= MARKET_ID_CORE_CPI= MARKET_ID_GDP=   written by deploy-market --market <key>
 # AGENT_1_ID..AGENT_4_KEY  written by npm run create-agents (current season)
 # GAME_SEASON=         written by create-agents --new-season; old accounts kept as S<n>_AGENT_*
 ```
@@ -314,7 +317,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 66 TypeScript unit tests (node:test), no network
+npm run test:unit           # 68 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -331,6 +334,10 @@ npm run deploy-market -- --market payrolls       # once each for the jobs market
 npm run deploy-market -- --market unemployment
 npm run game:payrolls                   # December payrolls above +75k (market 3)
 npm run game:unemployment               # December unemployment above 4.0% (market 4)
+npm run deploy-market -- --market corecpi        # once each for the core CPI and GDP markets
+npm run deploy-market -- --market gdp
+npm run game:corecpi                    # November core CPI above 0.2% (market 5)
+npm run game:gdp                        # Q4 2026 GDP above 3.0% (market 6)
 npm run verify-reasoning [-- <game>]    # check published reasoning in games/*.json against HCS hashes
 npm run verify-signatures [-- --expect 0x...]   # recover each HCS forecast's signer from its signature
 npm run resolve-market -- yes|no|void [--market fed|payrolls|unemployment]   # after the release
@@ -348,10 +355,10 @@ The agent is built for **scheduled economic releases with one official number**:
 
 | Polymarket category | Markets | Fit | What it needs |
 |---|---|---|---|
-| Inflation | 32 | **Live today** (November 2026 CPI) | More strikes and months reuse the same code |
+| Inflation | 32 | **Live today** (November 2026 CPI and core CPI) | Inputs today: FRED CPILFESL history, Cleveland Fed core nowcast. More strikes and months reuse the same code |
 | Fed Rates | 31 | **Live today** (25 bp hike, Jan 27, 2027) | Inputs today: target range, unemployment and CPI from FRED, Kalshi's price for the December meeting. Next: Fed-funds futures and FOMC statements |
 | Macro Indicators | 78 | **Live today** (December payrolls above +75k, unemployment above 4.0%, both Jan 8, 2027) | Inputs today: FRED PAYEMS, UNRATE and weekly claims, plus Kalshi's price for the other half of the same report. Next: first-print history from BLS vintages, weekly jobless claims markets |
-| GDP | 15 | Next | Commerce Department (BEA) releases; the first-print rule matters most here |
+| GDP | 15 | **Live today** (Q4 2026 above 3.0%, Jan 28, 2027) | Inputs today: FRED real GDP growth and Atlanta Fed GDPNow. Next: advance-estimate history, since the first-print rule matters most here |
 | Housing | 12 | Later | Housing starts and home-sales releases |
 | Global Rates, Treasuries | 68 | Later | Per-country central-bank and auction data |
 | Trade War, Shipping, Taxes | 59 | Out of scope | News-driven, no fixed release date or base rate |
@@ -369,9 +376,9 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **93 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **95 tests**, none of which touch the network or spend HBAR:
 
-- **66 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
+- **68 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
   - the game's `sizeBet`: reserve, game budget, price-impact holds;

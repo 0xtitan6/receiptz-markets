@@ -9,7 +9,7 @@ import { callMarket, hbarToTinybars, queryMarket, tinybarsToHbar } from "../hede
 /**
  * Testnet setup for the trade venue.
  *
- *   npm run deploy-market [-- --market cpi|fed|payrolls|unemployment --seed-price 0.5 --seed-hbar 10]
+ *   npm run deploy-market [-- --market cpi|fed|payrolls|unemployment|corecpi|gdp --seed-price 0.5 --seed-hbar 10]
  *
  * 1. Deploys solidity/src/ParimutuelMarket.sol (unless MARKET_CONTRACT_ID is already set).
  * 2. Creates the November 2026 CPI market. Close is one minute before the release, like Kalshi.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cpiYearOverYear, parseFredCsv } from "../src/game/markets.js";
+import { cpiYearOverYear, monthlyChanges, parseFredCsv, quarterLabel } from "../src/game/markets.js";
 import { proposeOrder, type Bucket } from "../src/game/polymarket.js";
 import { asProbability, parseJsonObject } from "../src/json.js";
 
@@ -75,5 +75,24 @@ describe("proposeOrder (Polymarket proposal, never placed)", () => {
   });
   it("throws when the side has nothing to buy", () => {
     assert.throws(() => proposeOrder("no", buckets, ["a"], ["c"], 2));
+  });
+});
+
+describe("core CPI and GDP evidence helpers", () => {
+  it("monthlyChanges rounds to one decimal like BLS, halves away from zero", () => {
+    const rows = [
+      { date: "2026-08-01", value: 100 },
+      { date: "2026-09-01", value: 100.25 }, // +0.25% -> 0.3
+      { date: "2026-10-01", value: 100.4 }, // +0.1496% -> 0.1
+    ];
+    assert.deepEqual(monthlyChanges(rows), [
+      { month: "2026-09", change: 0.3 },
+      { month: "2026-10", change: 0.1 },
+    ]);
+  });
+  it("quarterLabel names FRED quarter-start dates", () => {
+    assert.equal(quarterLabel("2026-01-01"), "2026 Q1");
+    assert.equal(quarterLabel("2026-07-01"), "2026 Q3");
+    assert.equal(quarterLabel("2026-10-01"), "2026 Q4");
   });
 });
