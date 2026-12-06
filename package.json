@@ -15,6 +15,7 @@
     "deploy-market": "forge build && tsx src/scripts/deployMarket.ts",
     "verify-market": "tsx src/scripts/verifyMarket.ts",
     "resolve-market": "tsx src/scripts/resolveMarket.ts",
+    "score": "tsx src/scripts/score.ts",
     "log": "tsx src/scripts/log.ts",
     "create-agents": "tsx src/scripts/createAgents.ts",
     "game": "tsx src/game/run.ts",

@@ -54,6 +54,10 @@ async function main(): Promise<void> {
       ["response hash", m.responseHash],
       ["reasoning hash", m.reasoningHash],
       ["signed", m.signature ? (m.signer ? `yes, by ${m.signer}` : "yes") : undefined],
+      ["outcome", m.outcome === undefined ? undefined : m.outcome === 1 ? "YES" : "NO"],
+      ["first print", m.officialValue],
+      ["brier", m.brier],
+      ["release hash", m.releaseHash],
       ["note", m.note],
     ];
     for (const [label, value] of lines) {
