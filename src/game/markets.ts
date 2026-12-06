@@ -18,6 +18,20 @@ import {
   DECEMBER_2026_UNEMPLOYMENT_NO_SLUGS,
   DECEMBER_2026_UNEMPLOYMENT_RULE_SECONDARY,
 } from "../contracts/december2026Jobs.js";
+import {
+  NOVEMBER_2026_CORE_CPI,
+  NOVEMBER_2026_CORE_CPI_NO_SLUGS,
+  NOVEMBER_2026_CORE_CPI_RULE_SECONDARY,
+  Q4_2026_GDP,
+  Q4_2026_GDP_NO_SLUGS,
+  Q4_2026_GDP_RULE_SECONDARY,
+} from "../contracts/coreCpiAndGdp.js";
+import {
+  NOVEMBER_2026_CORE_PCE,
+  NOVEMBER_2026_CORE_PCE_NO_SLUGS,
+  NOVEMBER_2026_CORE_PCE_RULE_SECONDARY,
+} from "../contracts/november2026CorePce.js";
+import { fetchClevelandNowcast } from "../data/indicators.js";
 import { fetchHistory } from "../data/bls.js";
 import { fetchLeadingIndicators } from "../data/indicators.js";
 import { fetchConsensusPrice, fetchKalshiMidpoint } from "../data/markets.js";
@@ -31,7 +45,7 @@ import { NOVEMBER_2026_CPI_NO_SLUGS } from "./polymarket.js";
  * agents' lenses (history vs forward-looking) work for any market.
  */
 export interface GameMarket {
-  key: "cpi" | "fed" | "payrolls" | "unemployment";
+  key: "cpi" | "fed" | "payrolls" | "unemployment" | "corecpi" | "gdp" | "corepce";
   rule: Resolution;
   /** Full rules text stored on chain by deploy-market. */
   onChainRules: string;
@@ -204,7 +218,113 @@ export const UNEMPLOYMENT_GAME: GameMarket = {
   },
 };
 
+/** Month-over-month percent changes from an index series, rounded to one decimal like BLS. */
+export function monthlyChanges(rows: Array<{ date: string; value: number }>): Array<{ month: string; change: number }> {
+  return rows.slice(1).map((row, i) => {
+    const raw = (row.value / rows[i]!.value - 1) * 100;
+    // The epsilon keeps float error (0.2499999…) from rounding an exact half the wrong way.
+    return { month: row.date.slice(0, 7), change: (Math.sign(raw) * Math.round(Math.abs(raw) * 10 + 1e-9)) / 10 };
+  });
+}
+
+export const CORE_CPI_GAME: GameMarket = {
+  key: "corecpi",
+  rule: NOVEMBER_2026_CORE_CPI,
+  onChainRules: [NOVEMBER_2026_CORE_CPI.rawRule, NOVEMBER_2026_CORE_CPI_RULE_SECONDARY].join(" "),
+  marketIdEnv: "MARKET_ID_CORE_CPI",
+  polymarketNoSlugs: NOVEMBER_2026_CORE_CPI_NO_SLUGS,
+  async loadEvidence() {
+    const [index, nowcast, headline] = await Promise.all([
+      fredLatest("CPILFESL", 25),
+      fetchClevelandNowcast("2026-11", "Core CPI Inflation").catch(() => undefined),
+      fetchKalshiMidpoint("KXCPI-26NOV-T-0.2").catch(() => undefined),
+    ]);
+    const changes = monthlyChanges(index);
+    const history: string[] = [];
+    if (changes.length > 0) {
+      history.push(`Core CPI month over month, last 6 months (FRED CPILFESL, current vintage, rounded to 0.1): ${changes.slice(-6).map((c) => `${c.month} ${c.change}%`).join(", ")}.`);
+      history.push(`Months above 0.2% in the last ${changes.length}: ${shareAbove(changes.map((c) => c.change), 0.2)}.`);
+    }
+    return {
+      history,
+      forward: [
+        nowcast === undefined
+          ? "Cleveland Fed core CPI nowcast for November: unavailable"
+          : `Cleveland Fed nowcast of November core CPI, month over month: ${nowcast.toFixed(3)}%.`,
+        headline === undefined
+          ? "Kalshi headline CPI (same report): unavailable"
+          : `Kalshi price that November headline CPI rises more than -0.2% (same report): ${headline.toFixed(3)}.`,
+      ],
+    };
+  },
+};
+
+/** "2026-07-01" -> "2026 Q3". */
+export function quarterLabel(date: string): string {
+  return `${date.slice(0, 4)} Q${Math.floor((Number(date.slice(5, 7)) - 1) / 3) + 1}`;
+}
+
+export const GDP_GAME: GameMarket = {
+  key: "gdp",
+  rule: Q4_2026_GDP,
+  onChainRules: [Q4_2026_GDP.rawRule, Q4_2026_GDP_RULE_SECONDARY].join(" "),
+  marketIdEnv: "MARKET_ID_GDP",
+  polymarketNoSlugs: Q4_2026_GDP_NO_SLUGS,
+  async loadEvidence() {
+    const [growth, gdpNow, lower] = await Promise.all([
+      fredLatest("A191RL1Q225SBEA", 12),
+      fredLatest("GDPNOW", 1),
+      fetchKalshiMidpoint("KXGDP-27JAN28-T2.5").catch(() => undefined),
+    ]);
+    const history: string[] = [];
+    if (growth.length > 0) {
+      history.push(`Real GDP growth, annualized, last 6 quarters (FRED A191RL1Q225SBEA, current vintage): ${growth.slice(-6).map((r) => `${quarterLabel(r.date)} ${r.value}%`).join(", ")}.`);
+      history.push(`Quarters above 3.0% in the last ${growth.length}: ${shareAbove(growth.map((r) => r.value), 3.0)}.`);
+    }
+    const forward: string[] = [];
+    const now = gdpNow[0];
+    forward.push(now ? `Atlanta Fed GDPNow estimate for ${quarterLabel(now.date)} (FRED GDPNOW): ${now.value.toFixed(2)}%.` : "Atlanta Fed GDPNow: unavailable");
+    forward.push(lower === undefined ? "Kalshi Q4 GDP above 2.5%: unavailable" : `Kalshi price for Q4 GDP above 2.5% (same release): ${lower.toFixed(3)}.`);
+    return { history, forward };
+  },
+};
+
+export const CORE_PCE_GAME: GameMarket = {
+  key: "corepce",
+  rule: NOVEMBER_2026_CORE_PCE,
+  onChainRules: [NOVEMBER_2026_CORE_PCE.rawRule, NOVEMBER_2026_CORE_PCE_RULE_SECONDARY].join(" "),
+  marketIdEnv: "MARKET_ID_CORE_PCE",
+  polymarketNoSlugs: NOVEMBER_2026_CORE_PCE_NO_SLUGS,
+  async loadEvidence() {
+    const [index, nowcast, coreCpi] = await Promise.all([
+      fredLatest("PCEPILFE", 25),
+      fetchClevelandNowcast("2026-11", "Core PCE Inflation").catch(() => undefined),
+      fetchKalshiMidpoint("KXCPICORE-26NOV-T0.2").catch(() => undefined),
+    ]);
+    const changes = monthlyChanges(index);
+    const history: string[] = [];
+    if (changes.length > 0) {
+      history.push(`Core PCE prices month over month, last 6 months (FRED PCEPILFE, current vintage, rounded to 0.1): ${changes.slice(-6).map((c) => `${c.month} ${c.change}%`).join(", ")}.`);
+      history.push(`Months above 0.2% in the last ${changes.length}: ${shareAbove(changes.map((c) => c.change), 0.2)}.`);
+    }
+    return {
+      history,
+      forward: [
+        nowcast === undefined
+          ? "Cleveland Fed core PCE nowcast for November: unavailable"
+          : `Cleveland Fed nowcast of November core PCE, month over month: ${nowcast.toFixed(3)}%.`,
+        coreCpi === undefined
+          ? "Kalshi November core CPI above 0.2%: unavailable"
+          : `Kalshi price that November core CPI rises more than 0.2% (released Dec 10, before PCE; core PCE reuses many CPI components): ${coreCpi.toFixed(3)}.`,
+      ],
+    };
+  },
+};
+
 export const GAME_MARKETS: Record<GameMarket["key"], GameMarket> = {
+  corepce: CORE_PCE_GAME,
+  corecpi: CORE_CPI_GAME,
+  gdp: GDP_GAME,
   cpi: CPI_GAME,
   fed: FED_GAME,
   payrolls: PAYROLLS_GAME,

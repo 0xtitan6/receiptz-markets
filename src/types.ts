@@ -1,5 +1,5 @@
 /** Scheduled releases this agent is built to forecast. */
-export type SeriesId = "unemployment" | "payrolls" | "cpi" | "jobless_claims" | "fed_decision";
+export type SeriesId = "unemployment" | "payrolls" | "cpi" | "core_cpi" | "core_pce" | "gdp" | "jobless_claims" | "fed_decision";
 
 /** Kalshi and Polymarket are price sources only. No orders go there. */
 export type PriceVenue = "kalshi" | "polymarket";
