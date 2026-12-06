@@ -128,7 +128,7 @@ Every decision is logged on HCS, **including the decision not to trade.**
 | **Committer** | Attested TEE model that writes the final forecast; its signed hashes go to HCS |
 | **Trade gate and sizing** | Decides whether to trade and how much |
 | **Hedera layer** | HCS audit log, on-chain trade execution, agent accounts and fee transfers (HCS-14 agent identity planned) |
-| **Scorer** | Captures the first-print number at release, then scores the forecast |
+| **Scorer** | After a market resolves, writes the first print, a Brier score for every committed forecast and each agent's standing (Brier vs the outside price, P&L) to HCS (`src/scoring/`) |
 
 ---
 
