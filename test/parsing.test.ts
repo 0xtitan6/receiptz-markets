@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { cpiYearOverYear, monthlyChanges, parseFredCsv, quarterLabel } from "../src/game/markets.js";
+import { CORE_PCE_GAME, GAME_MARKETS, cpiYearOverYear, monthlyChanges, parseFredCsv, quarterLabel } from "../src/game/markets.js";
 import { proposeOrder, type Bucket } from "../src/game/polymarket.js";
 import { asProbability, parseJsonObject } from "../src/json.js";
 
@@ -94,5 +94,21 @@ describe("core CPI and GDP evidence helpers", () => {
     assert.equal(quarterLabel("2026-01-01"), "2026 Q1");
     assert.equal(quarterLabel("2026-07-01"), "2026 Q3");
     assert.equal(quarterLabel("2026-10-01"), "2026 Q4");
+  });
+});
+
+describe("core PCE market definition", () => {
+  it("splits Polymarket's seven buckets into YES above 0.2% and NO at or below", () => {
+    const yes = CORE_PCE_GAME.rule.polymarketYesSlugs;
+    const no = CORE_PCE_GAME.polymarketNoSlugs;
+    assert.equal(new Set([...yes, ...no]).size, 7);
+    assert.ok(yes.every((slug) => !/0pt[0-2]-|0pt[0-2]$/.test(slug.replace("-in-november", ""))));
+    assert.ok(no.some((slug) => slug.includes("0pt2")));
+  });
+  it("closes before the Dec 23 BEA release and is wired to its own market id", () => {
+    assert.equal(GAME_MARKETS.corepce, CORE_PCE_GAME);
+    assert.equal(CORE_PCE_GAME.marketIdEnv, "MARKET_ID_CORE_PCE");
+    assert.equal(CORE_PCE_GAME.rule.releaseAt, "2026-12-23T13:30:00.000Z");
+    assert.ok(CORE_PCE_GAME.onChainRules.includes("Exactly 0.2% resolves No"));
   });
 });

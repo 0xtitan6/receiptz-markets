@@ -29,7 +29,7 @@ import { fetchBuckets, proposeOrder, type Bucket } from "./polymarket.js";
 /**
  * Agent game on the Hedera prediction market.
  *
- *   npm run game [-- --market cpi|fed|payrolls|unemployment|corecpi|gdp --rounds 5]
+ *   npm run game [-- --market cpi|fed|payrolls|unemployment|corecpi|gdp|corepce --rounds 5]
  *
  * Each round every agent forecasts in parallel, then bets in turn (the order
  * rotates) against the live pool, so each bet moves the price the next agent sees.

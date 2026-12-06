@@ -26,6 +26,11 @@ import {
   Q4_2026_GDP_NO_SLUGS,
   Q4_2026_GDP_RULE_SECONDARY,
 } from "../contracts/coreCpiAndGdp.js";
+import {
+  NOVEMBER_2026_CORE_PCE,
+  NOVEMBER_2026_CORE_PCE_NO_SLUGS,
+  NOVEMBER_2026_CORE_PCE_RULE_SECONDARY,
+} from "../contracts/november2026CorePce.js";
 import { fetchClevelandNowcast } from "../data/indicators.js";
 import { fetchHistory } from "../data/bls.js";
 import { fetchLeadingIndicators } from "../data/indicators.js";
@@ -40,7 +45,7 @@ import { NOVEMBER_2026_CPI_NO_SLUGS } from "./polymarket.js";
  * agents' lenses (history vs forward-looking) work for any market.
  */
 export interface GameMarket {
-  key: "cpi" | "fed" | "payrolls" | "unemployment" | "corecpi" | "gdp";
+  key: "cpi" | "fed" | "payrolls" | "unemployment" | "corecpi" | "gdp" | "corepce";
   rule: Resolution;
   /** Full rules text stored on chain by deploy-market. */
   onChainRules: string;
@@ -284,7 +289,40 @@ export const GDP_GAME: GameMarket = {
   },
 };
 
+export const CORE_PCE_GAME: GameMarket = {
+  key: "corepce",
+  rule: NOVEMBER_2026_CORE_PCE,
+  onChainRules: [NOVEMBER_2026_CORE_PCE.rawRule, NOVEMBER_2026_CORE_PCE_RULE_SECONDARY].join(" "),
+  marketIdEnv: "MARKET_ID_CORE_PCE",
+  polymarketNoSlugs: NOVEMBER_2026_CORE_PCE_NO_SLUGS,
+  async loadEvidence() {
+    const [index, nowcast, coreCpi] = await Promise.all([
+      fredLatest("PCEPILFE", 25),
+      fetchClevelandNowcast("2026-11", "Core PCE Inflation").catch(() => undefined),
+      fetchKalshiMidpoint("KXCPICORE-26NOV-T0.2").catch(() => undefined),
+    ]);
+    const changes = monthlyChanges(index);
+    const history: string[] = [];
+    if (changes.length > 0) {
+      history.push(`Core PCE prices month over month, last 6 months (FRED PCEPILFE, current vintage, rounded to 0.1): ${changes.slice(-6).map((c) => `${c.month} ${c.change}%`).join(", ")}.`);
+      history.push(`Months above 0.2% in the last ${changes.length}: ${shareAbove(changes.map((c) => c.change), 0.2)}.`);
+    }
+    return {
+      history,
+      forward: [
+        nowcast === undefined
+          ? "Cleveland Fed core PCE nowcast for November: unavailable"
+          : `Cleveland Fed nowcast of November core PCE, month over month: ${nowcast.toFixed(3)}%.`,
+        coreCpi === undefined
+          ? "Kalshi November core CPI above 0.2%: unavailable"
+          : `Kalshi price that November core CPI rises more than 0.2% (released Dec 10, before PCE; core PCE reuses many CPI components): ${coreCpi.toFixed(3)}.`,
+      ],
+    };
+  },
+};
+
 export const GAME_MARKETS: Record<GameMarket["key"], GameMarket> = {
+  corepce: CORE_PCE_GAME,
   corecpi: CORE_CPI_GAME,
   gdp: GDP_GAME,
   cpi: CPI_GAME,
