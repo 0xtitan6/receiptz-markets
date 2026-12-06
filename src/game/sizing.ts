@@ -92,6 +92,11 @@ export interface BudgetState {
   heldSides?: Set<"yes" | "no">;
 }
 
+/** Only a definite "can't pay" error on the forecast fee retires an agent; anything else (timeout, BUSY) sits it out. */
+export function feeErrorRetires(reason: string): boolean {
+  return /INSUFFICIENT_PAYER_BALANCE|INSUFFICIENT_ACCOUNT_BALANCE/.test(reason);
+}
+
 /** A bet is worth placing only if its expected profit is strictly more than its gas. */
 export function beatsGas(expectedProfit: number, gasHbar: number): boolean {
   return expectedProfit > gasHbar;

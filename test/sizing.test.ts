@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { GAME_LIMITS, GAME_STAKES, beatsGas, expectedProfitHbar, gasForBetHbar, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
+import { GAME_LIMITS, GAME_STAKES, beatsGas, expectedProfitHbar, feeErrorRetires, gasForBetHbar, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
 import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../src/hedera/trade.js";
 import { quarterKellySize } from "../src/gate/sizing.js";
 
@@ -159,5 +159,14 @@ describe("quarterKellySize (forecast pipeline)", () => {
   it("throws on prices outside (0, 1)", () => {
     assert.throws(() => quarterKellySize(0.5, 1, "yes"));
     assert.throws(() => quarterKellySize(1, 0.5, "yes"));
+  });
+});
+
+describe("feeErrorRetires", () => {
+  it("retires only on a definite insufficient-balance error", () => {
+    assert.equal(feeErrorRetires("receipt for transaction failed with status INSUFFICIENT_PAYER_BALANCE"), true);
+    assert.equal(feeErrorRetires("INSUFFICIENT_ACCOUNT_BALANCE"), true);
+    assert.equal(feeErrorRetires("BUSY"), false);
+    assert.equal(feeErrorRetires("The operation was aborted due to timeout"), false);
   });
 });

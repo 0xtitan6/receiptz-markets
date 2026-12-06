@@ -17,6 +17,8 @@ export interface ReasoningEntry {
   action: "trade" | "pass";
   side?: "yes" | "no";
   stakeHbar?: number;
+  /** Set when a committed bet did not fill, e.g. "trade failed: ...". */
+  note?: string;
   reasoning: string;
   reasoningHash: string;
 }

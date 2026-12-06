@@ -126,8 +126,7 @@ const MIRROR = "https://testnet.mirrornode.hedera.com";
  * ContractCallQuery (~0.28 testnet HBAR each). The mirror lags consensus by a
  * few seconds.
  */
-async function mirrorMarket(contractId: ContractId, marketId: number): Promise<MarketState> {
-  const data = `0x${GET_MARKET_SELECTOR}${marketId.toString(16).padStart(64, "0")}`;
+async function mirrorCall(contractId: ContractId, data: string): Promise<string> {
   const response = await fetch(`${MIRROR}/api/v1/contracts/call`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -136,7 +135,39 @@ async function mirrorMarket(contractId: ContractId, marketId: number): Promise<M
   });
   const body = (await response.json()) as { result?: string; _status?: unknown };
   if (!response.ok || !body.result) throw new Error(`Mirror contract call ${response.status}: ${JSON.stringify(body).slice(0, 200)}`);
-  const hex = body.result.slice(2);
+  return body.result.slice(2);
+}
+
+const word256 = (value: bigint | number) => value.toString(16).padStart(64, "0");
+
+/** payoutOf(uint256,address) and redeemed(uint256,address) selectors, from solidity/out methodIdentifiers. */
+const PAYOUT_OF_SELECTOR = "16df4910";
+const REDEEMED_SELECTOR = "5ddb0845";
+
+/** The EVM address the contract sees as msg.sender for a Hedera account, from the mirror node. */
+export async function accountEvmAddress(accountId: string): Promise<string> {
+  const response = await fetch(`${MIRROR}/api/v1/accounts/${encodeURIComponent(accountId)}`, { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`Mirror account ${response.status} for ${accountId}`);
+  const body = (await response.json()) as { evm_address?: string };
+  if (!body.evm_address || !/^0x[0-9a-fA-F]{40}$/.test(body.evm_address)) throw new Error(`No EVM address for ${accountId}`);
+  return body.evm_address.toLowerCase();
+}
+
+/**
+ * What `evmAddress` would get from redeem, and whether it already has, read for free through
+ * the mirror node. A redeem that would revert (nothing to redeem) still costs gas, so check first.
+ */
+export async function redeemableTinybars(contractId: ContractId, marketId: number, evmAddress: string): Promise<{ payout: bigint; redeemed: boolean }> {
+  const address = word256(BigInt(evmAddress));
+  const [payout, redeemed] = await Promise.all([
+    mirrorCall(contractId, `0x${PAYOUT_OF_SELECTOR}${word256(marketId)}${address}`),
+    mirrorCall(contractId, `0x${REDEEMED_SELECTOR}${word256(marketId)}${address}`),
+  ]);
+  return { payout: BigInt(`0x${payout.slice(0, 64) || "0"}`), redeemed: BigInt(`0x${redeemed.slice(0, 64) || "0"}`) !== 0n };
+}
+
+async function mirrorMarket(contractId: ContractId, marketId: number): Promise<MarketState> {
+  const hex = await mirrorCall(contractId, `0x${GET_MARKET_SELECTOR}${word256(marketId)}`);
   // Static head of (string, string, uint64, uint8, uint256, uint256, uint256): words 2-5.
   const word = (i: number) => BigInt(`0x${hex.slice(i * 64, (i + 1) * 64)}`);
   const outcome = OUTCOMES[Number(word(3))];
@@ -226,8 +257,11 @@ export async function callMarket(
   fn: string,
   params: ContractFunctionParameters,
   payableTinybars?: bigint,
+  gas = 1_500_000,
 ): Promise<{ transactionId: string; uint256Result: bigint }> {
-  let tx = new ContractExecuteTransaction().setContractId(contractId).setGas(1_500_000).setFunction(fn, params);
+  // Hedera charges for most of the gas limit whether it is used or not, so callers that know
+  // their call is small (redeem) pass a lower limit.
+  let tx = new ContractExecuteTransaction().setContractId(contractId).setGas(gas).setFunction(fn, params);
   if (payableTinybars !== undefined) tx = tx.setPayableAmount(Hbar.fromTinybars(payableTinybars.toString()));
   const response = await tx.execute(client);
   const receipt = await response.getReceipt(client);

@@ -16,6 +16,15 @@ export function windowStatus(now: Date, releaseAt: Date): WindowStatus {
   return "too_early";
 }
 
+/**
+ * The agent game may bet any time before the 2-hour cutoff (it does not wait for the 48-hour
+ * opening, which applies to the single-forecast pipeline). Checked before every bet.
+ */
+export function gameMayBet(now: Date, releaseAt: Date): boolean {
+  const status = windowStatus(now, releaseAt);
+  return status === "open" || status === "too_early";
+}
+
 /** No new orders once the window closes, and never after the number is out. */
 export function canOpenTrade(now: Date, releaseAt: Date): boolean {
   return windowStatus(now, releaseAt) === "open";

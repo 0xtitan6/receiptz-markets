@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { README_GATE_EXAMPLE, decideTrade, gateThreshold } from "../src/gate/tradeGate.js";
-import { canOpenTrade, windowStatus } from "../src/gate/timing.js";
+import { canOpenTrade, gameMayBet, windowStatus } from "../src/gate/timing.js";
 import { capLogOddsDelta, logOddsToProb, probToLogOdds } from "../src/logodds.js";
 import { brierScore } from "../src/scoring/scorer.js";
 
@@ -65,5 +65,18 @@ describe("Brier score", () => {
     assert.equal(brierScore(1, 0), 1);
     assert.ok(Math.abs(brierScore(0.7, 1) - 0.09) < 1e-12);
     assert.throws(() => brierScore(1.2, 1));
+  });
+});
+
+describe("gameMayBet", () => {
+  const release = new Date("2026-12-23T13:30:00Z");
+  const hoursBefore = (h: number) => new Date(release.getTime() - h * 3_600_000);
+  it("allows bets weeks ahead and up to the 2-hour cutoff", () => {
+    assert.equal(gameMayBet(hoursBefore(24 * 17), release), true);
+    assert.equal(gameMayBet(hoursBefore(2.01), release), true);
+  });
+  it("stops inside 2 hours and after the release", () => {
+    assert.equal(gameMayBet(hoursBefore(1.99), release), false);
+    assert.equal(gameMayBet(hoursBefore(-1), release), false);
   });
 });

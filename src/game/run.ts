@@ -4,7 +4,7 @@ import { errorText, loadConfig } from "../config.js";
 import { fetchConsensusPrice } from "../data/markets.js";
 import { quarterKellySize } from "../gate/sizing.js";
 import { decideTrade } from "../gate/tradeGate.js";
-import { windowStatus } from "../gate/timing.js";
+import { gameMayBet, windowStatus } from "../gate/timing.js";
 import { sha256 } from "../hash.js";
 import { appendHcsLog } from "../hedera/hcs.js";
 import {
@@ -19,7 +19,7 @@ import { completeChat } from "../near/client.js";
 import type { ConsensusPrice } from "../types.js";
 import { currentSeason, loadAgentAccounts, type AgentAccount } from "./agents.js";
 import { gameMarketFromArgs, type GameMarket } from "./markets.js";
-import { GAME_STAKES, sizeBet } from "./sizing.js";
+import { GAME_STAKES, feeErrorRetires, sizeBet } from "./sizing.js";
 import { payHbar } from "../hedera/transfer.js";
 import { readTopic } from "../hedera/mirror.js";
 import { agentMemory, heldSides } from "./memory.js";
@@ -260,6 +260,7 @@ async function main(): Promise<void> {
   };
   const bets: BetRecord[] = [];
 
+  let windowClosed = false;
   for (let round = 1; round <= rounds; round += 1) {
     try {
       consensus = await fetchConsensusPrice(rule);
@@ -296,7 +297,13 @@ async function main(): Promise<void> {
           );
           state.feesHbar += GAME_STAKES.thinkFeeHbar;
         } catch (error) {
-          await retire(state, round, balance, `could not pay the forecast fee: ${errorText(error)}`);
+          const reason = errorText(error);
+          // Only a definite "can't pay" retires an agent; a timeout or busy node sits it out this round.
+          if (feeErrorRetires(reason)) {
+            await retire(state, round, balance, `could not pay the forecast fee: ${reason}`);
+          } else {
+            console.log(`  ${state.agent.name.padEnd(10)} sits out: fee payment failed (${reason.slice(0, 80)})`);
+          }
         }
       }),
     );
@@ -327,88 +334,107 @@ async function main(): Promise<void> {
       const { probability, reasoning } = forecast.value;
       state.lastProbability = probability;
       state.lastReasoning = reasoning;
-      const [market, balanceHbar] = await Promise.all([readMarket(marketConfig), accountBalanceHbar(state.agent.accountId)]);
-      const sized = sizeBet(state, probability, market, balanceHbar);
-
-      const base = {
-        forecastId,
-        season,
-        game,
-        round,
-        agent: `${state.agent.name}@${state.agent.accountId}`,
-        market: `${market.contractId}#${market.marketId}`,
-        probability: round6(probability),
-        venuePrice: round6(market.yesPrice),
-        marketPrice: round6(consensus.price),
-        edge: round6(sized.edge),
-        modelId: state.agent.model,
-        reasoningHash: sha256(reasoning),
-        feeHbar: GAME_STAKES.thinkFeeHbar,
-        feeTxId: state.feeTxId,
-      };
-
-      if ("hold" in sized) {
-        const held = await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", note: sized.hold });
-        recordEntry(state, round, probability, reasoning, held.sequenceNumber);
-        bets.push({ round, agent: state.agent.name, probability, poolPrice: market.yesPrice });
-        console.log(`  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  holds (${sized.hold})`);
-        continue;
-      }
-
-      // Commit the bet to HCS first, then trade, then log the fill citing the commit.
-      const commit = await appendHcsLog({
-        ...base,
-        kind: "bet",
-        committedAt: new Date().toISOString(),
-        action: "trade",
-        side: sized.side,
-        stakeHbar: sized.stakeHbar,
-      });
-      recordEntry(state, round, probability, reasoning, commit.sequenceNumber, { side: sized.side, stakeHbar: sized.stakeHbar });
-      let fill: Awaited<ReturnType<typeof executeTrade>>;
-      try {
-        fill = await executeTrade(
-          "parimutuel",
-          { side: sized.side, stakeTinybars: hbarToTinybars(sized.stakeHbar) },
-          { accountId: state.agent.accountId, privateKey: state.agent.privateKey },
-          Number(marketId),
-        );
-      } catch (error) {
-        const reason = errorText(error);
-        await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", forecastSeq: commit.sequenceNumber, note: `trade failed: ${reason}`.slice(0, 200) });
-        console.log(`  ${state.agent.name.padEnd(10)} trade failed: ${reason.slice(0, 120)}`);
-        continue;
-      }
-      // The HBAR has moved: record it before anything else can fail.
-      state.spentHbar += sized.stakeHbar;
-      if (sized.side === "yes") state.yesTinybars += fill.stakeTinybars;
-      else state.noTinybars += fill.stakeTinybars;
-      state.heldSides = new Set([...(state.heldSides ?? []), sized.side]);
-      bets.push({ round, agent: state.agent.name, probability, side: sized.side, stakeHbar: sized.stakeHbar, poolPrice: market.yesPrice });
-      // Let the mirror node catch up so the next agent sizes against the pool including this bet.
-      if (!(await waitForPot(marketConfig, market.yesPool + market.noPool + fill.stakeTinybars))) {
-        console.warn("  mirror node still behind after 15 s: the next agent may size against a stale pool");
+      // The window can close while a game runs: no new bets within 2 hours of the release.
+      if (!gameMayBet(new Date(), releaseAt)) {
+        console.log("  Trade window closed during the game: no more bets.");
+        windowClosed = true;
+        break;
       }
       try {
-        await appendHcsLog({
+        const [market, balanceHbar] = await Promise.all([readMarket(marketConfig), accountBalanceHbar(state.agent.accountId)]);
+        const sized = sizeBet(state, probability, market, balanceHbar);
+
+        const base = {
+          forecastId,
+          season,
+          game,
+          round,
+          agent: `${state.agent.name}@${state.agent.accountId}`,
+          market: `${market.contractId}#${market.marketId}`,
+          probability: round6(probability),
+          venuePrice: round6(market.yesPrice),
+          marketPrice: round6(consensus.price),
+          edge: round6(sized.edge),
+          modelId: state.agent.model,
+          reasoningHash: sha256(reasoning),
+          feeHbar: GAME_STAKES.thinkFeeHbar,
+          feeTxId: state.feeTxId,
+        };
+
+        if ("hold" in sized) {
+          const held = await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", note: sized.hold });
+          recordEntry(state, round, probability, reasoning, held.sequenceNumber);
+          bets.push({ round, agent: state.agent.name, probability, poolPrice: market.yesPrice });
+          console.log(`  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  holds (${sized.hold})`);
+          continue;
+        }
+
+        // Commit the bet to HCS first, then trade, then log the fill citing the commit.
+        const commit = await appendHcsLog({
           ...base,
-          kind: "trade",
+          kind: "bet",
           committedAt: new Date().toISOString(),
           action: "trade",
-          side: fill.side,
+          side: sized.side,
           stakeHbar: sized.stakeHbar,
-          fillPrice: round6(fill.fillPrice),
-          txId: fill.transactionId,
-          forecastSeq: commit.sequenceNumber,
         });
+        recordEntry(state, round, probability, reasoning, commit.sequenceNumber, { side: sized.side, stakeHbar: sized.stakeHbar });
+        let fill: Awaited<ReturnType<typeof executeTrade>>;
+        try {
+          fill = await executeTrade(
+            "parimutuel",
+            { side: sized.side, stakeTinybars: hbarToTinybars(sized.stakeHbar) },
+            { accountId: state.agent.accountId, privateKey: state.agent.privateKey },
+            Number(marketId),
+          );
+        } catch (error) {
+          const reason = errorText(error);
+          // The published record must not say a trade happened: mark the committed bet as unfilled.
+          const entry = record.entries.at(-1);
+          if (entry && entry.seq === commit.sequenceNumber) {
+            entry.action = "pass";
+            entry.note = `trade failed: ${reason}`.slice(0, 200);
+            writeGameRecord(record);
+          }
+          await appendHcsLog({ ...base, kind: "pass", committedAt: new Date().toISOString(), action: "pass", forecastSeq: commit.sequenceNumber, note: `trade failed: ${reason}`.slice(0, 200) });
+          console.log(`  ${state.agent.name.padEnd(10)} trade failed: ${reason.slice(0, 120)}`);
+          continue;
+        }
+        // The HBAR has moved: record it before anything else can fail.
+        state.spentHbar += sized.stakeHbar;
+        if (sized.side === "yes") state.yesTinybars += fill.stakeTinybars;
+        else state.noTinybars += fill.stakeTinybars;
+        state.heldSides = new Set([...(state.heldSides ?? []), sized.side]);
+        bets.push({ round, agent: state.agent.name, probability, side: sized.side, stakeHbar: sized.stakeHbar, poolPrice: market.yesPrice });
+        // Let the mirror node catch up so the next agent sizes against the pool including this bet.
+        if (!(await waitForPot(marketConfig, market.yesPool + market.noPool + fill.stakeTinybars))) {
+          console.warn("  mirror node still behind after 15 s: the next agent may size against a stale pool");
+        }
+        try {
+          await appendHcsLog({
+            ...base,
+            kind: "trade",
+            committedAt: new Date().toISOString(),
+            action: "trade",
+            side: fill.side,
+            stakeHbar: sized.stakeHbar,
+            fillPrice: round6(fill.fillPrice),
+            txId: fill.transactionId,
+            forecastSeq: commit.sequenceNumber,
+          });
+        } catch (error) {
+          // The trade itself succeeded (its bet commit is on HCS); only the fill message is missing.
+          console.warn(`  ${state.agent.name.padEnd(10)} fill not logged to HCS: ${errorText(error).slice(0, 100)} (tx ${fill.transactionId})`);
+        }
+        console.log(
+          `  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  buys ${sized.side.toUpperCase()} ${sized.stakeHbar} HBAR at ${pct(fill.fillPrice)} -> pool ${pct(fill.yesPriceAfter)}  (HCS #${commit.sequenceNumber}, ${fill.transactionId})`,
+        );
       } catch (error) {
-        // The trade itself succeeded (its bet commit is on HCS); only the fill message is missing.
-        console.warn(`  ${state.agent.name.padEnd(10)} fill not logged to HCS: ${errorText(error).slice(0, 100)} (tx ${fill.transactionId})`);
+        // A mirror or HCS error costs this agent its turn, not the whole game.
+        console.log(`  ${state.agent.name.padEnd(10)} turn failed: ${errorText(error).slice(0, 120)}`);
       }
-      console.log(
-        `  ${state.agent.name.padEnd(10)} ${pct(probability).padStart(6)}  buys ${sized.side.toUpperCase()} ${sized.stakeHbar} HBAR at ${pct(fill.fillPrice)} -> pool ${pct(fill.yesPriceAfter)}  (HCS #${commit.sequenceNumber}, ${fill.transactionId})`,
-      );
     }
+    if (windowClosed) break;
   }
 
   // Swarm decision: stake-weighted forecast, 1 HBAR floor so agents that held still count.

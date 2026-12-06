@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hbarToTinybars, parimutuelFillPrice, poolPrice, tinybarsToHbar } from "../src/hedera/trade.js";
+import { ContractId } from "@hiero-ledger/sdk";
+import { accountEvmAddress, hbarToTinybars, parimutuelFillPrice, poolPrice, redeemableTinybars, tinybarsToHbar } from "../src/hedera/trade.js";
 
 describe("HBAR and tinybar conversion", () => {
   it("1 HBAR is 100,000,000 tinybars", () => {
@@ -42,5 +43,50 @@ describe("parimutuelFillPrice", () => {
     const big = parimutuelFillPrice(five, five, "yes", hbarToTinybars(2));
     assert.ok(small < big);
     assert.ok(small > 0.5);
+  });
+});
+
+describe("redeem pre-check (mirror node, mocked)", () => {
+  const contract = ContractId.fromString("0.0.11747599");
+  const address = "0x0000000000000000000000000000000000b35b11";
+  async function withFetch<T>(handler: (url: string, body: string) => Response, run: () => Promise<T>): Promise<T> {
+    const original = globalThis.fetch;
+    const calls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(String(init?.body ?? ""));
+      return handler(url, String(init?.body ?? ""));
+    }) as typeof fetch;
+    try {
+      return await run();
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+  const word = (n: bigint) => `0x${n.toString(16).padStart(64, "0")}`;
+
+  it("encodes payoutOf and redeemed calls and decodes their results", async () => {
+    const seen: string[] = [];
+    const result = await withFetch(
+      (_url, body) => {
+        const data = (JSON.parse(body) as { data: string }).data;
+        seen.push(data);
+        const value = data.startsWith("0x16df4910") ? 250_000_000n : 0n;
+        return new Response(JSON.stringify({ result: word(value) }), { status: 200 });
+      },
+      () => redeemableTinybars(contract, 7, address),
+    );
+    assert.deepEqual(result, { payout: 250_000_000n, redeemed: false });
+    const payoutCall = seen.find((d) => d.startsWith("0x16df4910"))!;
+    assert.equal(payoutCall.length, 2 + 8 + 64 * 2);
+    assert.ok(payoutCall.endsWith("b35b11"));
+    assert.ok(payoutCall.slice(10, 74).endsWith("7"));
+  });
+  it("reads an account's EVM address and rejects a malformed one", async () => {
+    const ok = await withFetch(() => new Response(JSON.stringify({ evm_address: address.toUpperCase().replace("0X", "0x") }), { status: 200 }), () => accountEvmAddress("0.0.11754257"));
+    assert.equal(ok, address);
+    await withFetch(() => new Response(JSON.stringify({ evm_address: "0x12" }), { status: 200 }), async () => {
+      await assert.rejects(accountEvmAddress("0.0.1"), /No EVM address/);
+    });
   });
 });

@@ -6,15 +6,15 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
-### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#536)
+### On-chain so far (Hedera testnet, as of Dec 6, 2026, HCS #1–#536)
 
 | | |
 |---|---|
 | **Agent trades on Hedera** | **164 buys, 86.4 HBAR staked** (94 YES, 70 NO), each sent and signed by the agent's own account, on our parimutuel contract |
 | Agents and markets | 12 agent accounts (3 seasons × 4), 7 markets (CPI, core CPI, core PCE, Fed, payrolls, unemployment, GDP), 20 games |
-| Agent economics | 7.9 HBAR of forecast fees paid, 11 retirements for falling below the bankroll floor |
+| Agent economics | 7.9 HBAR of forecast fees paid (a lower bound: a fee paid before a model call that then failed has no HCS message), 11 retirements for falling below the bankroll floor |
 | HCS log | 536 messages: 174 `bet` commits before each trade, 165 `trade` fills, 166 `pass` with reasons, 11 `retire`, 19 swarm `decision` |
-| Polymarket | 14 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
+| Polymarket | 19 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
 
 Every number above can be checked on the [HCS topic](https://hashscan.io/testnet/topic/0.0.11739786) and with `npm run log`.
 
@@ -27,7 +27,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | Resolution parser, prior (BLS base rate + Kalshi/Polymarket benchmark), Cleveland Fed nowcast | **Ships.** One contract: Kalshi `KXCPI-26NOV-T-0.2` (November 2026 CPI, release Dec 10, 2026) |
 | 4-lab jury on NEAR AI Incognito, capped log-odds, median; needs 3 of 4 votes | **Ships** |
 | Attested committer (`z-ai/glm-5.3-flash`, TEE); run fails if it drifts > 0.01 from the jury | **Ships** |
-| Trade gate, 48h–2h window, quarter-Kelly sizing on the fill price | **Ships** |
+| Trade gate, 48h–2h window (single-forecast pipeline; the agent game bets any time up to 2 h before, checked before every bet), quarter-Kelly sizing on the fill price | **Ships** |
 | HCS log: `forecast` message, then the trade, then a `trade` (or `pass`) message citing the forecast's sequence number | **Ships** |
 | Trade venue: `ParimutuelMarket` (Solidity, Hedera EVM testnet, HBAR) | **Ships.** See [Trade venue](#trade-venue) |
 | `npm run log` (reads the topic back from the mirror node) | **Ships** |
@@ -201,7 +201,7 @@ The prior blends the market price with the historical base rate. Research (the A
 
 **Base rates** come from the BLS API. They weight recent history with a 24-month half-life and exclude March–December 2020. For context (from our pre-build research report, not recomputed in this repo): over the last 10 years, 77% of months saw the unemployment rate move by −0.1, 0.0 or +0.1 points, and a rise of +0.3 or more never happened.
 
-**Leading indicators:** weekly jobless claims (all labor releases) and the Cleveland Fed inflation nowcast (CPI only). Indeed postings data is deliberately excluded because its correlation flips sign.
+**Leading indicators:** weekly jobless claims (all labor releases) and the Cleveland Fed inflation nowcasts (CPI, core CPI and core PCE). Indeed postings data is deliberately excluded because its correlation flips sign.
 
 ### 2. Jury
 
@@ -322,7 +322,7 @@ cp .env.example .env
 npm install
 forge install foundry-rs/forge-std --no-git   # contract tests only
 npm test                    # all tests: TypeScript unit tests + Foundry contract tests
-npm run test:unit           # 87 TypeScript unit tests (node:test), no network
+npm run test:unit           # 92 TypeScript unit tests (node:test), no network
 npm run test:contracts      # 27 Foundry tests for ParimutuelMarket, incl. 2 fuzz tests
 npm start                   # offline confirm sheet, no network
 npm run create-topic        # once
@@ -383,13 +383,13 @@ Also planned:
 
 ## Testing and audit
 
-`npm test` runs **114 tests**, none of which touch the network or spend HBAR:
+`npm test` runs **119 tests**, none of which touch the network or spend HBAR:
 
-- **87 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
+- **92 TypeScript unit tests** (`test/*.test.ts`) cover the items below, plus security: signature recovery against the real HCS #1 forecast, tamper detection, the exact signed-text contract, secret redaction (including on HCS), signatures never dropped from HCS, the demo-trade scan, and quoting of past notes in prompts:
   - HBAR/tinybar conversion, pool and fill prices;
   - Kelly sizing and every cap;
   - the game's `sizeBet`: reserve, game budget, price-impact holds, and holding unless expected profit is strictly above gas (YES and NO, first-buy vs repeat-buy gas), and a retirement floor at which a 30-point edge still beats first-buy gas;
-  - the trade gate (the README's 6.3-point example) and trade window boundaries;
+  - the trade gate (the README's 6.3-point example), trade window boundaries and the game's 2-hour cutoff, which fee errors retire an agent, and the redeem pre-check (payout and already-redeemed reads, EVM address);
   - log-odds caps, the Brier score, FRED CSV parsing (shutdown gaps) and CPI year-over-year;
   - LLM JSON parsing, Polymarket order splitting and bucket coverage (core CPI, core PCE, GDP and its 3.0% tie), agent memory (fee and hold counting, positions, sides already held, retirement), the Cleveland Fed nowcast reader and the core PCE and GDP evidence text (with a mocked network) and BLS rounding.
 - **27 Foundry tests** (`solidity/test`) cover:
@@ -409,7 +409,7 @@ Also planned:
   - A trade whose fill log failed was recorded as "trade failed".
   - The swarm's Polymarket check priced NO as 1 − YES, but the buckets don't sum to 1. Each side is now priced from its own buckets.
   - Agents could size against a stale pool from the mirror node.
-  - A network error could retire an agent, or end the whole game.
+  - A network error reading a balance could retire an agent. (The fourth review found two more paths that weren't fixed; see below.)
   - The demo-trade check only scanned the newest 1,000 messages.
   - Memory double-counted fees on failed trades.
   - BLS rounding rounded negative halves toward zero.
@@ -429,6 +429,15 @@ Also planned:
 - `verify-signatures` fails on an unsigned forecast instead of skipping it.
 - The Polymarket proposal prices a side on all its buckets and errors on a missing one, the same rule as the consensus price.
 - The game warns if the mirror node is still behind 15 s after a bet.
+
+**Fourth review (Dec 6, 2026), full-repo audit. Fixed:**
+- A failed forecast-fee payment retired the agent whatever the cause. Now only a definite insufficient-balance error retires it; a timeout or busy node sits it out for the round.
+- A mirror-node or HCS error in one agent's turn ended the whole game, losing the swarm decision. Each turn is now isolated: a failure costs that agent its turn.
+- `resolve-market` sent `redeem` with a 1.5M gas limit for every account, including accounts with nothing to collect (the call reverts but still pays). It now reads each account's payout for free through the mirror node, skips accounts with none, and redeems with a 300k limit.
+- `resolve-market` refuses to resolve before the scheduled release. The contract allows it from the close, a minute earlier.
+- `games/*.json` recorded a committed bet as a trade even when the trade failed. It now marks it as a pass with the failure note, matching HCS.
+- The 2-hour cutoff was checked only when a game started; it is now checked before every bet.
+- The game charges first-buy and repeat-buy gas separately (0.11 / 0.08 HBAR), and the retirement floor is 3 HBAR (see the agent game section).
 
 The rest is documented under [Trust model](#trust-model-what-is-and-isnt-proven).
 
@@ -466,7 +475,9 @@ What is **not** proven, stated plainly:
 - **Parimutuel sizing is approximate.** Kelly sizing treats the price right after a bet as final. In a parimutuel pool, later bets change everyone's payout, and there's no way to sell, so early bettors can't rebalance.
 - **GDP: Polymarket and our market disagree on exactly 3.0%.** Our rule and Kalshi's resolve a 3.0% print No; Polymarket resolves a value on a bracket edge to the higher bracket, so its 3.0–3.5% bucket pays. Polymarket's YES price for market 6 is therefore high by the chance of exactly 3.0%. The agents are told this in their evidence, and a test pins the mapping.
 - **Base rates use revised data.** Kalshi and our markets resolve on the first print, but history comes from current BLS and FRED values, which include later revisions. This adds a slight revision bias. First-print history from ALFRED is on the roadmap.
-- **The single-forecast pipeline covers CPI only.** `npm run forecast` (parser, prior, jury, committer) handles the November CPI contract. Fed, payrolls and unemployment exist only in the agent game.
+- **The single-forecast pipeline covers CPI only.** `npm run forecast` (parser, prior, jury, committer) handles the November CPI contract. The other six markets exist only in the agent game.
+- **Game forecasts are verified locally, not publicly.** Each game `bet` and `pass` carries the model id and a hash of the agent's reasoning, but not the model's signature, so a reader can check that the published reasoning wasn't edited, not which model wrote it. Signatures are on HCS only for the single-forecast pipeline (`forecast` messages).
+- **A buy that times out is booked as failed.** If the network accepts a `buy` but the receipt times out, the game logs "trade failed" and doesn't count the stake. It hasn't happened (the one failed receipt on HCS was a real insufficient balance), but the fix would be to look the transaction up before deciding.
 - **API responses aren't schema-checked.** Kalshi, Polymarket, FRED and mirror-node responses are parsed with type assertions, without schema validation. An agent's earlier note goes back into its prompt only after its hash matches HCS, and only as stripped, quoted data.
 
 ---
