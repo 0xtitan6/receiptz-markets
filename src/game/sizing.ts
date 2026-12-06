@@ -29,7 +29,8 @@ export const GAME_LIMITS = {
   maxGameFraction: 0.5,
   /** Absolute cap per bet, in HBAR. */
   maxBetHbar: 2,
-  minBetHbar: 0.1,
+  /** Smallest bet. Was 0.1 HBAR through HCS #434; at season 2 balances most Kelly stakes fell under it. */
+  minBetHbar: 0.02,
   /** Minimum |forecast − pool price| before an agent bets. */
   minEdge: 0.03,
 } as const;
@@ -82,7 +83,7 @@ export function sizeBet(
     return { hold: `out of bankroll (${balanceHbar.toFixed(2)} HBAR left)`, edge };
   }
   let stake = kellyStakeHbar(probability, market.yesPrice, side, available, room);
-  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR", edge };
+  if (stake < GAME_LIMITS.minBetHbar) return { hold: `Kelly stake under ${GAME_LIMITS.minBetHbar} HBAR`, edge };
   // Re-size on the price this stake would actually get.
   const fillYes =
     side === "yes"
@@ -92,6 +93,6 @@ export function sizeBet(
     return { hold: "price impact eats the edge", edge };
   }
   stake = Math.min(stake, kellyStakeHbar(probability, fillYes, side, available, room));
-  if (stake < GAME_LIMITS.minBetHbar) return { hold: "Kelly stake under 0.1 HBAR after price impact", edge };
+  if (stake < GAME_LIMITS.minBetHbar) return { hold: `Kelly stake under ${GAME_LIMITS.minBetHbar} HBAR after price impact`, edge };
   return { side, stakeHbar: stake, edge };
 }

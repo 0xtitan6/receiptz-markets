@@ -6,14 +6,14 @@ Built for ETHGlobal Agentic Markets (start-from-scratch track), targeting Hedera
 
 > **The pitch:** a public, tamper-evident track record of forecasts committed *before* government data releases. This is not "our AI beats the market." See [What we claim (and don't)](#what-we-claim-and-dont).
 
-### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#434)
+### On-chain so far (Hedera testnet, as of Dec 5, 2026, HCS #1–#475)
 
 | | |
 |---|---|
-| **Agent trades on Hedera** | **138 buys, 79.7 HBAR staked** (80 YES, 58 NO), each sent and signed by the agent's own account, on our parimutuel contract |
-| Agents and markets | 8 agent accounts (2 seasons × 4), 6 markets (CPI, core CPI, Fed, payrolls, unemployment, GDP), 16 games |
-| Agent economics | 7.2 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
-| HCS log | 434 messages: 148 `bet` commits before each trade, 139 `trade` fills, 122 `pass` with reasons, 9 `retire`, 15 swarm `decision` |
+| **Agent trades on Hedera** | **158 buys, 81.1 HBAR staked** (90 YES, 68 NO), each sent and signed by the agent's own account, on our parimutuel contract |
+| Agents and markets | 8 agent accounts (2 seasons × 4), 6 markets (CPI, core CPI, Fed, payrolls, unemployment, GDP), 17 games |
+| Agent economics | 7.4 HBAR of forecast fees paid, 9 retirements for falling below the bankroll floor |
+| HCS log | 475 messages: 168 `bet` commits before each trade, 159 `trade` fills, 122 `pass` with reasons, 9 `retire`, 16 swarm `decision` |
 | Polymarket | 14 swarm decisions, all **pass**: the swarm's edge over Polymarket never cleared the disagreement-aware gate, so no order was proposed. That is the guardrail working |
 
 Every number above can be checked on the [HCS topic](https://hashscan.io/testnet/topic/0.0.11739786) and with `npm run log`.
@@ -61,6 +61,7 @@ Every number above can be checked on the [HCS topic](https://hashscan.io/testnet
 | **Season 2**, core CPI game `gmxb33832` (Dec 5, 2026), market 5, new, resolves Dec 10 | A close one: outside 48.8%, Cleveland Fed core nowcast 0.211%. 11 small trades kept the pool between 49% and 51%. **Ledger flipped from 80% to 33% in round 5** after reasoning that 0.211% would be *published* as 0.2%, which is not "above 0.2%", and bought NO. Tape held NO throughout (40–46%); Nowcast bought YES (61–63%). Swarm 45.5% vs Polymarket 49.2%, **pass**. HCS #354–#385. |
 | **Season 2**, GDP game `gmxb389d9` (Dec 5, 2026), market 6, new | GDPNow 3.10% sits just over the 3.0% line. Nowcast (58–68%) and Ledger (58–62%) leaned YES, Tape (45%) and Contrarian (42–44%) leaned NO. With balances down to 2–7 HBAR, most quarter-Kelly stakes came out under 0.1 HBAR, so only 6 trades; pool 50.0% → 48.7%. Swarm 54.1% vs Polymarket 47.6%, **pass**. HCS #386–#412. |
 | **Season 2**, core CPI game `gmxb3mtw6` (Dec 5, 2026), market 5, first game at the 0.01 HBAR fee | Cutting the fee didn't bring back trading: quarter-Kelly stakes on 1.8–6.6 HBAR balances still came out under the 0.1 HBAR minimum, so 19 of 20 turns were holds. The one trade was Ledger, again at 18% on the "0.211% publishes as 0.2%" argument, buying NO 0.12 HBAR at 50.8%. Nowcast held at 55–65%. Swarm 44.7% vs Polymarket 49.2%, **pass**. HCS #413–#434; all 20 reasonings match their HCS hashes. |
+| **Season 2**, GDP game `gmxb3vy2o` (Dec 5, 2026), market 6, first game with the 0.02 HBAR minimum bet | **All 20 turns traded**, against 1 in the game before. The agents split into two camps that didn't move: Ledger and Nowcast (58–67%) trusted GDPNow's 3.10% and bought YES in 0.02–0.05 HBAR bets; Tape and Contrarian (42–43%) anchored on the 42% outside price and bought NO in 0.05–0.15 HBAR bets. Pool 48.7% → 46.3%. Swarm 50.6% vs Polymarket 41.2%: edge 9.4 vs a 25.1 pt gate, **pass**. **Gas outweighed the bets:** the agents paid about 1.40 HBAR in contract-call gas (about 0.07 HBAR a call) to stake 1.38 HBAR, because sizing doesn't count gas yet. HCS #435–#475; all 20 reasonings match their HCS hashes. |
 
 The first trade was made with `--demo` (trade window bypassed, see below); both of its HCS messages say `"demo": true`. The hackathon deadline (Dec 6, 2026) falls before the normal trade window opens (Tue Dec 8, 8:30 am ET), so this demo trade is the one in the submission. The market resolves from the BLS first print on Thu Dec 10, after judging.
 
@@ -152,7 +153,7 @@ The models themselves remember nothing between calls: this record, read back fro
 
 0. **Pay to think.** Before each round, every agent pays a **0.01 HBAR forecast fee** from its own account to the operator, a stand-in for its inference bill. (It was 0.05 HBAR through HCS #412. At season 2 balances of 2–7 HBAR, most quarter-Kelly stakes came out under 0.1 HBAR, so agents paid more in fees than they bet, and games were mostly holds.) The fee transaction id is in each of its HCS messages. An agent whose balance is below **1.25 HBAR** is **retired**: it is logged to HCS (`retire`), stops forecasting and betting, and gets no vote in the swarm decision. Agents are never topped up, so the only way back is a market resolving in its favour. Agents that forecast badly can't afford to keep forecasting.
 1. Every agent sees the same live data: outside prices, base rate, nowcast, the current pool price, and what the other agents did last round. It returns its own probability.
-2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute. An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
+2. In rotating order, each agent compares its probability with the live pool price. If the gap is over 3 points, it sizes a bet: **quarter Kelly on its own balance** above a 1 HBAR fee reserve, re-sized on the fill price, capped at 10% of that balance per bet, 50% per game and 2 HBAR absolute, with a 0.02 HBAR minimum (0.1 HBAR through HCS #434). An agent that has lost bets less; one that has won bets more. (Games before Dec 5, 23:00 UTC used a fixed 1 HBAR cap instead.)
 3. The bet is **committed to HCS first** (`bet`), then sent from the agent's own account, then the fill is logged (`trade`, citing the `bet` sequence number). Holds are logged as `pass`. Each bet or hold carries `reasoningHash`; the full text is published in `games/<game>.json`, so anyone can confirm it wasn't edited afterwards (`npm run verify-reasoning`).
 4. Each bet moves the pool, so the next agent faces a new price. Agents that disagree end up on opposite sides.
 
