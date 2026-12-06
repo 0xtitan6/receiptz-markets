@@ -33,6 +33,12 @@ export const GAME_LIMITS = {
   minBetHbar: 0.02,
   /** Minimum |forecast − pool price| before an agent bets. */
   minEdge: 0.03,
+  /**
+   * HBAR of gas an agent pays for one `buy` contract call. Measured on testnet: 0.068–0.11 HBAR
+   * a call (HashScan, Dec 5, 2026). Through HCS #475 sizing ignored it, and agents paid 1.40 HBAR
+   * of gas to stake 1.38 HBAR.
+   */
+  gasPerBetHbar: 0.08,
 } as const;
 
 /**
@@ -58,6 +64,17 @@ export function kellyStakeHbar(
   return Math.floor(stake * 100 + 1e-9) / 100;
 }
 
+
+/**
+ * Expected profit in HBAR of staking `stakeHbar` on `side` at an average YES fill price of
+ * `fillYes`, if the agent's probability is right: each HBAR on a side pays 1 / that side's price.
+ */
+export function expectedProfitHbar(probability: number, fillYes: number, side: "yes" | "no", stakeHbar: number): number {
+  const p = side === "yes" ? probability : 1 - probability;
+  const price = side === "yes" ? fillYes : 1 - fillYes;
+  if (price <= 0 || price >= 1) return 0;
+  return stakeHbar * (p / price - 1);
+}
 
 /** The part of an agent's game state that sizing reads and updates. */
 export interface BudgetState {
@@ -94,5 +111,10 @@ export function sizeBet(
   }
   stake = Math.min(stake, kellyStakeHbar(probability, fillYes, side, available, room));
   if (stake < GAME_LIMITS.minBetHbar) return { hold: `Kelly stake under ${GAME_LIMITS.minBetHbar} HBAR after price impact`, edge };
+  // A bet has to be expected to earn more than the gas it costs to place.
+  const profit = expectedProfitHbar(probability, fillYes, side, stake);
+  if (profit <= GAME_LIMITS.gasPerBetHbar) {
+    return { hold: `expected profit ${profit.toFixed(3)} HBAR under ${GAME_LIMITS.gasPerBetHbar} HBAR gas`, edge };
+  }
   return { side, stakeHbar: stake, edge };
 }

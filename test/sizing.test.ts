@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { GAME_LIMITS, GAME_STAKES, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
+import { GAME_LIMITS, GAME_STAKES, expectedProfitHbar, kellyStakeHbar, sizeBet, type BudgetState } from "../src/game/sizing.js";
 import { hbarToTinybars, type MarketState } from "../src/hedera/trade.js";
 import { quarterKellySize } from "../src/gate/sizing.js";
 
@@ -82,9 +82,31 @@ describe("sizeBet", () => {
     assert.ok("stakeHbar" in deep && "stakeHbar" in thin);
     assert.ok(thin.stakeHbar < deep.stakeHbar);
   });
+  it("holds when the expected profit would not cover the gas", () => {
+    // The GDP game gmxb3vy2o: Ledger at 63% on a 48% pool with about 1 HBAR above its reserve
+    // staked 0.05 HBAR for about 0.015 HBAR of expected profit, against 0.07 HBAR of gas.
+    const result = sizeBet({ spentHbar: 0 }, 0.63, market(5.3, 5.7), 2.01);
+    assert.ok("hold" in result && result.hold.includes("gas"), JSON.stringify(result));
+  });
+  it("still bets when the expected profit beats the gas", () => {
+    const result = sizeBet({ spentHbar: 0 }, 0.7, market(5, 5), 10);
+    assert.ok("stakeHbar" in result);
+    assert.ok(expectedProfitHbar(0.7, 0.55, "yes", result.stakeHbar) > GAME_LIMITS.gasPerBetHbar);
+  });
   it("holds when its own price impact would eat the edge", () => {
     const result = sizeBet({ spentHbar: 0 }, 0.56, market(0.05, 0.05), 20);
     assert.ok("hold" in result);
+  });
+});
+
+describe("expectedProfitHbar", () => {
+  it("is stake × (p / price − 1) on either side", () => {
+    assert.ok(Math.abs(expectedProfitHbar(0.6, 0.5, "yes", 1) - 0.2) < 1e-12);
+    assert.ok(Math.abs(expectedProfitHbar(0.4, 0.5, "no", 1) - 0.2) < 1e-12);
+  });
+  it("is negative with no edge and 0 on an invalid price", () => {
+    assert.ok(expectedProfitHbar(0.4, 0.5, "yes", 1) < 0);
+    assert.equal(expectedProfitHbar(0.6, 1, "yes", 1), 0);
   });
 });
 
