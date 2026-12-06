@@ -14,7 +14,9 @@ import { hbarToTinybars, parimutuelFillPrice, type MarketState } from "../hedera
  * - an agent whose balance falls below retireFloorHbar is retired: it stops forecasting
  *   and betting. Its balance only rises again if a market resolves in its favour.
  */
-export const GAME_STAKES = { thinkFeeHbar: 0.05, retireFloorHbar: 1.25 } as const;
+// The fee was 0.05 HBAR until Dec 6, 2026 (HCS #1–#412). At season 2 balances (2–7 HBAR) most
+// quarter-Kelly stakes were under 0.1 HBAR, so fees outweighed bets; 0.01 keeps the cost real but smaller.
+export const GAME_STAKES = { thinkFeeHbar: 0.01, retireFloorHbar: 1.25 } as const;
 
 export const GAME_LIMITS = {
   /** HBAR an agent always keeps for fees; it never bets below this balance. */
